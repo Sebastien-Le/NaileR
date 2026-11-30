@@ -1,6 +1,6 @@
 <br />
 <div align="center">
-  <img src="images/Nailer_final.png" alt="NaileR logo" width="244" height="284">
+  <img src="images/NaileR-logo.jpg" alt="NaileR logo" width="244">
 
   <h3 align="center">NaileR</h3>
 
