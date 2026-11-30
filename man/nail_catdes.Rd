@@ -2,153 +2,478 @@
 % Please edit documentation in R/nail_catdes.R
 \name{nail_catdes}
 \alias{nail_catdes}
-\title{Interpret a categorical variable}
+\title{Describe and interpret groups}
 \usage{
 nail_catdes(
   dataset = NULL,
   num.var = NULL,
+  x = NULL,
+  num.textual = NULL,
   introduction = NULL,
   request = NULL,
-  model = "llama3",
-  provider = c("ollama", "gemini"),
+  conclusion = NULL,
+  interpretation_mode = c("standard", "latent"),
   isolate.groups = FALSE,
+  proba = 0.05,
+  row.w = NULL,
   quali.sample = 1,
   quanti.sample = 1,
   drop.negative = FALSE,
-  proba = 0.05,
-  row.w = NULL,
-  interpretation_mode = c("standard", "latent"),
-  prompt_style = c("detailed", "compact"),
+  textual.sample = 1,
+  textual.seed = NULL,
+  prompt_overrides = NULL,
+  provider = c("ollama", "gemini"),
+  model = "llama3",
   generate = FALSE,
-  x = NULL,
   ...
 )
 }
 \arguments{
-\item{dataset}{Historical raw-data input. A data frame containing the
-grouping variable and at least one descriptor. Positional calls such as
-\code{nail_catdes(dataset, num.var)} remain supported.}
+\item{dataset}{A data frame with one group variable and at least one variable describing the groups. Use this for the usual workflow; \code{NULL} when supplying \code{x}.}
 
-\item{num.var}{Column index of the grouping variable when \code{dataset} is used.}
+\item{num.var}{Column number of the group variable when using \code{dataset}.}
 
-\item{introduction}{Study context included in the LLM prompt. A default is
-generated when \code{NULL}.}
+\item{x}{Advanced alternative to \code{dataset}: already prepared \code{statistical_profiles}, an object carrying them, or a supported existing CATDES result. Do not supply \code{x} and \code{dataset} together.}
 
-\item{request}{Interpretation request. A default is generated from
-\code{interpretation_mode}, \code{prompt_style}, and \code{isolate.groups} when \code{NULL}.}
+\item{num.textual}{Optional column number of individual written comments in \code{dataset}. The column is excluded from CATDES and used for a second interpretation pass. Not available with prepared \code{x}.}
 
-\item{model}{Model name used by the selected provider.}
+\item{introduction}{Study context for the LLM: the population, the measurements and their meaning. A default is used when \code{NULL}; this text is not statistical evidence.}
 
-\item{provider}{LLM backend, either \code{"ollama"} or \code{"gemini"}.}
+\item{request}{The question you want the LLM to answer. A default suited to the mode and group scope is used when \code{NULL}.}
 
-\item{isolate.groups}{Logical. Local interpretation is always performed one
-category/group at a time. If \code{TRUE}, return the local prompts/results as a
-named list. If \code{FALSE}, preserve the historical outer return shape by
-combining the independent local prompts/results into one preview/result.
-No global comparative synthesis is performed at this stage.}
+\item{conclusion}{Instructions for the final written answer, replacing the default \code{output} block. Cannot be combined with \code{prompt_overrides$output}.}
 
-\item{quali.sample, quanti.sample}{Numbers in \verb{[0, 1]} controlling the
-deterministic proportion of ranked qualitative or quantitative markers
-shown to the LLM. Zero selects none; one selects every eligible marker;
-intermediate values retain \code{ceiling(n * proportion)} top-ranked markers.}
+\item{interpretation_mode}{\code{"standard"} (default): observed groups with known names; \code{"latent"}: groups constructed by a method such as clustering, whose meaning can be explored.}
 
-\item{drop.negative}{Logical. If \code{TRUE}, underrepresented qualitative
-markers and lower quantitative markers are excluded only from the prompt
-selection. They remain unchanged in \code{statistical_profiles}.}
+\item{isolate.groups}{\code{FALSE} (default): one prompt comparing all groups; \code{TRUE}: one separate prompt and interpretation per group.}
 
-\item{proba}{Significance threshold used only when raw data or a raw
-\code{catdes()} result must be prepared. A precomputed \code{statistical_profiles}
-object is not re-filtered.}
+\item{proba}{Significance threshold (default \code{0.05}) when preparing statistical profiles. Already prepared \code{statistical_profiles} are not filtered again.}
 
-\item{row.w}{Optional row weights used only with the raw \code{dataset} path.}
+\item{row.w}{Optional weights for individual rows, used with raw \code{dataset} only (\code{NULL} by default).}
 
-\item{interpretation_mode}{Either \code{"standard"} for explicit observed
-categories whose names and meanings must be respected, or \code{"latent"} for
-constructed groups whose common meaning may be inferred and named.}
+\item{quali.sample}{Proportion of eligible qualitative findings shown to the LLM, between \code{0} and \code{1} (\code{1} by default).}
 
-\item{prompt_style}{Either \code{"detailed"} or \code{"compact"}.}
+\item{quanti.sample}{Proportion of eligible quantitative findings shown to the LLM, between \code{0} and \code{1} (\code{1} by default).}
 
-\item{generate}{Logical. If \code{FALSE}, return the prompt(s) without contacting
-a backend. If \code{TRUE}, generate the historical backend return form.}
+\item{drop.negative}{If \code{TRUE}, do not show underrepresented categories or lower quantitative findings to the LLM; the complete statistical profile is unchanged. Default: \code{FALSE}.}
 
-\item{x}{Advanced input. A direct \code{statistical_profiles} object, an object
-carrying a \code{statistical_profiles} attribute, a raw \code{\link[FactoMineR:catdes]{FactoMineR::catdes()}}
-result, or a historical \code{nail_catdes()} result carrying a \code{catdes_result}
-attribute. Do not supply \code{x} together with \code{dataset}.}
+\item{textual.sample}{Proportion of non-empty comments sampled within each group for textual enrichment, greater than \code{0} and at most \code{1} (\code{1} by default). No effect without \code{num.textual}.}
 
-\item{...}{Provider-specific generation arguments passed to the selected
-backend.}
+\item{textual.seed}{Optional random seed for reproducible selection of comments (\code{NULL} by default). It does not change the caller’s global random-number state. No effect without \code{num.textual}.}
+
+\item{prompt_overrides}{Advanced named list replacing the whole \code{reading}, \code{interpretation} and/or \code{output} block. Unspecified blocks stay unchanged; replacement may remove scientific cautions.}
+
+\item{provider}{LLM provider, \code{"ollama"} (default) or \code{"gemini"}.}
+
+\item{model}{Model to use for generation. When omitted, the provider’s default is \code{"llama3"} for Ollama or \code{"gemini-2.5-flash"} for Gemini. A model specified explicitly is respected.}
+
+\item{generate}{\code{FALSE} (default): prepare prompts only; \code{TRUE}: request an interpretation from the LLM.}
+
+\item{...}{Extra options for the chosen LLM provider. Unknown or incompatible options cause an error, even in preview mode. For textual enrichment, validated options apply to both passes.}
 }
 \value{
-When \code{generate = FALSE}, a character local-first preview when
-\code{isolate.groups = FALSE}, or the exact named local prompts when
-\code{isolate.groups = TRUE}. When \code{generate = TRUE}, a combined data frame when
-\code{isolate.groups = FALSE}, or the named local backend results when
-\code{isolate.groups = TRUE}. Mechanical and semantic-stage artifacts are
-attached as attributes in all cases.
+With \code{generate = FALSE}, the main result is one character prompt when \code{isolate.groups = FALSE}, or named prompts when \code{isolate.groups = TRUE}. With \code{generate = TRUE}, it is one backend data frame (joint mode) or named backend results (separate mode).
+
+Statistical evidence and supporting details are stored as \strong{attributes}, rather than as \code{$} fields:
+\itemize{
+\item \code{statistical_profiles}: the complete group descriptions calculated or reused by R.
+\item \code{interpretation_evidence}: the findings selected for the LLM.
+\item \code{semantic_facing_evidence}: clear factual statements based on those findings.
+\item \code{local_prompts}, \code{catdes_prompt_blocks}: prompts and instruction blocks kept for checking.
+\item \code{semantic_profiles}: structured interpretation records or generation status.
+\item \code{catdes_result}: the original FactoMineR result, when available.
+\item \code{catdes_settings}: analysis, selection and generation settings.
+\item \code{llm_io}: exact prompts and raw responses, when available.
+}
+
+If \code{num.textual} is used, \code{\link[=nail_catdes_enrichment]{nail_catdes_enrichment()}} gives access to the full comment record and the two interpretation passes. \code{\link[=nail_evidence]{nail_evidence()}} still returns the statistical group profiles. The separate \code{\link[=nail_catdes_textual]{nail_catdes_textual()}} workflow remains available for compatibility.
+
+The default final-answer instruction allows free-form writing; it does not impose JSON or a reporting template.
+Use \code{\link[=nail_evidence]{nail_evidence()}} to inspect the statistical evidence, \code{\link[=nail_prompt]{nail_prompt()}} to
+read the prompt, \code{\link[=nail_prompt_blocks]{nail_prompt_blocks()}} to inspect its instructions, and
+\code{\link[=nail_response]{nail_response()}} to read the LLM response after generation.
 }
 \description{
-Interpret the statistical characteristics of an observed categorical
-variable or of statistically constructed groups. Statistical markers are
-selected mechanically, translated by R into plain-language factual
-statements, and interpreted locally one group at a time before any future
-cross-group synthesis.
+Find out what makes each group distinctive. \code{nail_catdes()} first uses R to identify the variables and categories associated with each group. It then prepares those results for an optional written interpretation by a language model (LLM). The LLM does not calculate or change the statistics.
 }
 \details{
-With raw data, \code{\link[=nail_catdes_prep]{nail_catdes_prep()}} performs the only \code{catdes()} computation
-and produces the canonical \code{statistical_profiles} object. With a prepared
-object, the statistical preparation is reused directly.
+\subsection{What it does}{
 
-\code{quali.sample}, \code{quanti.sample}, and \code{drop.negative} affect only the
-deterministic subset shown to the LLM. They do not modify the complete
-\code{statistical_profiles} artifact.
+Start with a data frame containing a group variable and the variables used to describe the groups. Groups can already exist in your data (for example, species or customer segments), or they can have been built by another method (for example, MCA followed by clustering). \code{nail_catdes()} \strong{describes existing groups; it does not create the groups}.
 
-Before generation, selected markers are projected into
-\code{semantic_facing_evidence}: quantitative markers are stated as higher/lower
-means, binary qualitative variables are shown as complete significant
-contrasts when allowed by \code{drop.negative}, and multi-level qualitative
-variables keep only the selected modalities. \code{p.value}, \code{v.test}, and stable
-evidence identifiers remain available for audit but are not exposed to the
-semantic prompt.
+With raw data, NaileR runs \code{\link[FactoMineR:catdes]{FactoMineR::catdes()}} once through \code{\link[=nail_catdes_prep]{nail_catdes_prep()}}. With a prepared profile, it reuses the stored statistical results. In both cases, the complete statistical evidence is kept separate from the smaller set of findings shown to the LLM.
+}
 
-Every group is interpreted independently. This prevents statistical facts
-from one group being transferred to another during the first semantic pass.
-A future global synthesis can then work from the frozen local semantic
-profiles instead of from the original statistical tables.
+\subsection{Observed groups or constructed groups?}{
+\itemize{
+\item Use \code{interpretation_mode = "standard"} (the default) for groups whose names already have a clear meaning, such as iris species. The LLM should describe these groups without inventing a new identity for them.
+\item Use \code{interpretation_mode = "latent"} for groups built by a statistical method, such as clusters from MCA and HCPC. The LLM can suggest what distinguishes each group, but must keep its original identifier. A proposed name is an interpretation, not a statistical result.
+}
+}
 
-Every successful return carries \code{statistical_profiles},
-\code{interpretation_evidence}, \code{semantic_facing_evidence}, \code{local_prompts},
-\code{semantic_profiles}, \code{catdes_result} when available, and \code{catdes_settings} as
-attributes.
+\subsection{Compare the groups or describe them one by one?}{
+\itemize{
+\item \code{isolate.groups = FALSE} (the default): prepare \strong{one joint prompt} containing the selected findings for all groups. The LLM can compare them in one response.
+\item \code{isolate.groups = TRUE}: prepare \strong{one prompt per group}. Each prompt contains only that group's findings and is suited to a stand-alone portrait.
+}
+
+This choice changes the scope of the interpretation, \strong{not} the statistical calculations. Joint mode may also keep local prompts for inspection; those are not additional LLM calls.
+}
+
+\subsection{How to read the findings}{
+\itemize{
+\item \strong{Categories:} a group can contain a category more often, or less often, than expected from its presence in the full data. These findings help distinguish groups; they do not prove why the differences exist.
+\item \strong{Numeric variables:} a group can have higher or lower values of a measurement than the overall reference used by CATDES. Check the meaning and direction of the scale before describing a difference as favorable or unfavorable.
+\item \strong{Statistical significance:} a small p-value is evidence of an association under the statistical model; it does not tell us how important that difference is in practice.
+}
+
+The full statistical results retain the tests, p-values, v-tests and identifiers needed for checking the analysis. The prompt presents selected findings as clear factual statements, without asking the LLM to calculate statistics. Several findings may be considered together for interpretation, but this does not establish relationships \strong{between} the descriptive variables or causal mechanisms.
+}
+
+\subsection{Choose which findings the LLM receives}{
+\itemize{
+\item \code{proba} sets the significance threshold when statistical profiles are calculated or prepared from raw results. It does \strong{not} re-filter a \code{statistical_profiles} object already supplied through \code{x}.
+\item \code{quali.sample} and \code{quanti.sample} choose the share of ranked qualitative and quantitative findings shown to the LLM, respectively. A value of \code{1} keeps all eligible findings; \code{0} keeps none; values in between keep the highest-ranked findings.
+\item \code{drop.negative = TRUE} hides underrepresented qualitative categories and lower quantitative findings \strong{from the prompt}. They are still present in the full statistical results.
+}
+
+These sampling options select \strong{statistical findings, not rows or participants}. Reducing the prompt can make it easier to read, but it can also hide useful contrasts.
+}
+
+\subsection{Tell the LLM what you want to understand}{
+\itemize{
+\item \code{introduction}: describe the study, who or what was observed, the meaning of measurements, and relevant context.
+\item \code{request}: state the question you want answered. For example, ask for a portrait of each constructed group rather than a list of variables.
+\item \code{conclusion}: specify how the final answer should be written. It replaces the complete default \code{output} block.
+\item \code{prompt_overrides} (advanced): replace one or more complete \code{reading}, \code{interpretation}, or \code{output} instruction blocks. \strong{Replacing a block also removes its built-in scientific cautions.} To add your own guidance while keeping the defaults, first retrieve them with \code{\link[=nail_catdes_default_blocks]{nail_catdes_default_blocks()}}. Do not provide \code{conclusion} and \code{prompt_overrides$output} together.
+}
+
+Context and user requests help the LLM understand the study; \strong{they are not additional statistical evidence}.
+}
+
+\subsection{Add open-ended comments when available}{
+
+If \code{num.textual} identifies a column of individual comments, NaileR keeps that column out of the CATDES calculation and prepares an optional \strong{two-pass interpretation}:
+\enumerate{
+\item Interpret the statistical group profiles.
+\item Use selected comments to revisit, enrich or qualify that initial interpretation.
+}
+
+\code{textual.sample} chooses the share of non-empty comments within each group. \code{textual.seed} makes this choice reproducible. Neither changes the full statistical profile or the complete register of comments.
+
+With \code{generate = FALSE}, the first prompt and selected comments are available, but the second prompt cannot be finalized without the first LLM response. With \code{generate = TRUE}, both passes are recorded for inspection through \code{\link[=nail_catdes_enrichment]{nail_catdes_enrichment()}}. After a successful second pass, \code{\link[=nail_prompt]{nail_prompt()}} and \code{\link[=nail_response]{nail_response()}} expose the enriched interpretation. The initial interpretation remains available in the enrichment record. Comments can provide perspective, but they do not change the statistical findings or prove causal explanations.
+}
+
+\subsection{Preview before generating}{
+
+\code{generate = FALSE} (the default) prepares the prompt or prompts without contacting an LLM. Use \code{\link[=nail_evidence]{nail_evidence()}} to inspect the statistical evidence, \code{\link[=nail_prompt]{nail_prompt()}} to read the exact prompt, and \code{\link[=nail_prompt_blocks]{nail_prompt_blocks()}} to inspect its instructions. With \code{generate = TRUE}, NaileR sends the prompt to the selected provider and model; use \code{\link[=nail_response]{nail_response()}} to read the LLM response.
+}
 }
 \examples{
+# All examples below are previews: generate = FALSE never contacts an LLM.
+# Inspect the evidence and prompt before requesting any interpretation.
+
 data(iris)
 
-# Observed categorical variable: keep and interpret the species names.
-prompt <- nail_catdes(
-  iris,
+## 1. Iris: characterize the observed species
+# Question: which measurements differ across the observed species?
+iris_preview <- nail_catdes(
+  dataset = iris,
   num.var = 5,
   interpretation_mode = "standard",
+  isolate.groups = TRUE,
   generate = FALSE
 )
-cat(substr(prompt, 1, 700))
+iris_evidence <- nail_evidence(iris_preview)
+iris_prompt <- nail_prompt(iris_preview, print = FALSE)
+iris_evidence
+iris_prompt
 
-# Reuse the mechanical preparation without recomputing catdes().
-profiles <- nail_catdes_prep(dataset = iris, num.var = 5)
-prompt_from_profiles <- nail_catdes(
-  x = profiles,
+# The evidence is the complete canonical CATDES object. The prompt is
+# the exact request prepared for one prompt per observed species.
+
+## 2. Iris: use one joint prompt
+iris_joint <- nail_catdes(
+  dataset = iris,
+  num.var = 5,
   interpretation_mode = "standard",
+  isolate.groups = FALSE,
   generate = FALSE
 )
+nail_evidence(iris_joint)
+nail_prompt(iris_joint, print = FALSE)
+# The joint option compares the same evidence in one prompt.
 
+# 3. A custom analytical request changes the question, not the evidence.
+iris_custom <- nail_catdes(
+  iris, num.var = 5, interpretation_mode = "standard",
+  isolate.groups = TRUE,
+  request = "Describe the main morphological distinctions.",
+  generate = FALSE
+)
+identical(nail_evidence(iris_preview), nail_evidence(iris_custom))
+nail_prompt(iris_custom, print = FALSE)
+
+# 4. Replace only the final output instruction with the common interface.
+iris_conclusion <- nail_catdes(
+  dataset = iris, num.var = 5,
+  conclusion = "Provide a concise synthesis of the displayed profiles.",
+  generate = FALSE
+)
+nail_prompt(iris_conclusion, print = FALSE)
+
+# 5. Food-waste survey: MCA/HCPC creates the groups and the public
+#    nail_catdes() entry point computes and interprets their CATDES markers.
+data(waste)
+waste <- waste[-14]
+set.seed(1)
+waste_mca <- FactoMineR::MCA(
+  waste, quali.sup = c(1, 2, 50:76), ncp = 35,
+  level.ventil = 0.05, graph = FALSE
+)
+waste_hcpc <- FactoMineR::HCPC(waste_mca, nb.clust = 3, graph = FALSE)
+waste_data <- waste_hcpc$data.clust
+waste_preview <- nail_catdes(
+  dataset = waste_data, num.var = ncol(waste_data),
+  interpretation_mode = "latent",
+  introduction = paste(
+    "This survey describes reported food-waste practices and related",
+    "attitudes. The groups were constructed from the questionnaire",
+    "responses; the interpretation should summarize displayed associations,",
+    "not explain their causes or rank participants morally."
+  ),
+  request = paste(
+    "For each constructed group, describe the coherent configuration of",
+    "reported practices and attitudes supported by the CATDES evidence.",
+    "Keep the group identifier and distinguish observations from hypotheses.",
+    "Do not infer causes or assign a normative wastefulness score."
+  ),
+  isolate.groups = TRUE, generate = FALSE
+)
+waste_group <- names(nail_evidence(waste_preview)$groups)[[1L]]
+nail_evidence(waste_preview, select = waste_group)
+cat(substr(nail_prompt(waste_preview, select = waste_group,
+                       print = FALSE), 1, 700), "\n")
+
+# 6. Sustainable food systems: declared positions, not observed behaviour.
+#    ncp = 100 matches the reference C01 MCA/HCPC protocol; changing it
+#    can change the HCPC partition and therefore does not reproduce C01.
+data(local_food)
+set.seed(1)
+food_mca <- FactoMineR::MCA(
+  local_food, quali.sup = 46:63, ncp = 100,
+  level.ventil = 0.05, graph = FALSE
+)
+food_hcpc <- FactoMineR::HCPC(food_mca, nb.clust = 3, graph = FALSE)
+food_data <- food_hcpc$data.clust
+food_preview <- nail_catdes(
+  dataset = food_data, num.var = ncol(food_data),
+  interpretation_mode = "latent",
+  introduction = paste(
+    "This survey concerns declared positions about sustainable food",
+    "systems. Participants evaluated food-system statements and reported",
+    "agreement with additional statements; the resulting groups describe",
+    "configurations of responses rather than observed behaviour."
+  ),
+  request = paste(
+    "Describe each constructed group as a configuration of declared",
+    "positions, using several CATDES findings together when possible.",
+    "Keep the group identifier, distinguish displayed facts from hypotheses,",
+    "and do not infer behaviour or causality."
+  ),
+  isolate.groups = TRUE, drop.negative = TRUE, generate = FALSE
+)
+food_group <- names(nail_evidence(food_preview)$groups)[[1L]]
+nail_evidence(food_preview, select = food_group)
+cat(substr(nail_prompt(food_preview, select = food_group,
+                       print = FALSE), 1, 700), "\n")
+
+# 7. Constructed transition groups: keep numeric identifiers in latent mode.
+data(atomic_habit_clust)
+atomic_latent <- nail_catdes(
+  atomic_habit_clust, num.var = 51, interpretation_mode = "latent",
+  isolate.groups = TRUE,
+  introduction = paste(
+    "This survey records perceived ability and perceived restrictiveness",
+    "for possible changes in everyday practices. The displayed responses",
+    "describe perceptions about these changes, not verified behaviour or",
+    "the causes of adoption."
+  ),
+  request = paste(
+    "Describe the configuration of displayed responses for each constructed",
+    "group, combining related findings where the evidence supports it.",
+    "Do not call perceived ability observed behaviour or infer causal",
+    "mechanisms from the group profile."
+  ),
+  generate = FALSE
+)
+atomic_group <- names(nail_evidence(atomic_latent)$groups)[[1L]]
+nail_evidence(atomic_latent, select = atomic_group)
+cat(substr(nail_prompt(atomic_latent, select = atomic_group,
+                       print = FALSE), 1, 700), "\n")
+
+# 8. Selection controls do not alter canonical evidence.
+atomic_full <- nail_catdes(
+  atomic_habit_clust, num.var = 51, interpretation_mode = "latent",
+  isolate.groups = TRUE, generate = FALSE
+)
+atomic_reduced <- nail_catdes(
+  atomic_habit_clust, num.var = 51, interpretation_mode = "latent",
+  isolate.groups = TRUE, quali.sample = 0.5, quanti.sample = 0.5,
+  drop.negative = TRUE, generate = FALSE
+)
+identical(nail_evidence(atomic_full), nail_evidence(atomic_reduced))
+!identical(nail_prompt(atomic_full, print = FALSE),
+           nail_prompt(atomic_reduced, print = FALSE))
+
+# 9. Reuse a prepared profile through the public preparation function.
+atomic_catdes <- FactoMineR::catdes(
+  atomic_habit_clust[, c(1:20, 51)], num.var = 21, proba = 0.05
+)
+atomic_profiles <- nail_catdes_prep(x = atomic_catdes)
+atomic_from_profiles <- nail_catdes(
+  x = atomic_profiles, interpretation_mode = "latent",
+  isolate.groups = FALSE, generate = FALSE
+)
+nail_evidence(atomic_from_profiles)
+cat(substr(nail_prompt(atomic_from_profiles, print = FALSE),
+          1, 900), "\n")
+
+# 10. Customize context, request, and one complete approved block.
+blocks <- nail_catdes_default_blocks("latent", isolate.groups = TRUE)
+customized <- nail_catdes(
+  atomic_habit_clust, num.var = 51, interpretation_mode = "latent",
+  introduction = "The study concerns perceived feasibility of food and mobility changes.",
+  request = "Summarize the displayed configuration and label it cautiously.",
+  prompt_overrides = list(
+    interpretation = paste(
+      blocks$interpretation,
+      "Keep every synthesis traceable to several displayed facts."
+    )
+  ),
+  isolate.groups = TRUE, generate = FALSE
+)
+customized_group <- names(nail_evidence(customized)$groups)[[1L]]
+cat(substr(nail_prompt(customized, select = customized_group,
+                       print = FALSE), 1, 800), "\n")
+
+# 11. Real generation is intentionally kept outside ordinary checks.
 \dontrun{
 generated <- nail_catdes(
-  iris,
-  num.var = 5,
-  provider = "ollama",
-  model = "llama3",
+  atomic_habit_clust, num.var = 51, interpretation_mode = "latent",
+  isolate.groups = TRUE, provider = "ollama", model = "llama3",
   generate = TRUE
 )
-cat(generated$response)
+generated_group <- names(nail_evidence(generated)$groups)[[1L]]
+nail_evidence(generated, select = generated_group)
+cat(substr(nail_prompt(generated, select = generated_group,
+                       print = FALSE), 1, 800), "\n")
+nail_response(generated, select = generated_group, print = FALSE)
 }
+
+# Optional Gemini generation: one joint Iris request.
+# This is opt-in and requires a user-managed GEMINI_API_KEY; it is not run
+# by ordinary package checks. A joint call produces one response containing
+# the observed species together.
+\dontrun{
+iris_gemini <- nail_catdes(
+  iris, num.var = 5, interpretation_mode = "standard",
+  isolate.groups = FALSE,
+  provider = "gemini", model = "gemini-2.5-flash", generate = TRUE
+)
+nail_evidence(iris_gemini)
+nail_prompt(iris_gemini, print = FALSE)
+nail_response(iris_gemini, print = FALSE)
+}
+
+# 12. Prepare a two-pass CATDES enrichment without contacting an LLM.
+#     The second prompt cannot be final until the first response exists.
+data(atomic_habit_clust, package = "NaileR")
+car_enriched_preview <- nail_catdes(
+  atomic_habit_clust, num.var = 51, num.textual = 31,
+  textual.sample = 0.5, textual.seed = 123,
+  interpretation_mode = "latent",
+  isolate.groups = FALSE,
+  generate = FALSE
+)
+nail_evidence(car_enriched_preview)
+nail_prompt(car_enriched_preview, print = FALSE)
+nail_catdes_enrichment(car_enriched_preview)$second_pass$status
+
+\dontrun{
+car_enriched <- nail_catdes(
+  atomic_habit_clust, num.var = 51, num.textual = 31,
+  textual.sample = 0.5, textual.seed = 123,
+  interpretation_mode = "latent",
+  isolate.groups = FALSE,
+  provider = "gemini", model = "gemini-2.5-flash", generate = TRUE
+)
+# nail_response() exposes the enriched second-pass response after a
+# successful enrichment. The first-pass response is in the enrichment
+# record, alongside the second-pass response.
+nail_response(car_enriched, print = FALSE) # enriched second-pass response
+nail_catdes_enrichment(car_enriched)$second_pass$responses
+}
+
+# 13. Two-pass textual enrichment on the public Breton subset.
+#     The ACM--HCPC profiles are exploratory; comments supplement, but do
+#     not change, the CATDES evidence. This preview never contacts an LLM.
+data(bretons, package = "NaileR")
+breton_assertions <- c(
+  grep("^assertion_q17_", names(bretons), value = TRUE),
+  grep("^assertion_q2[1-5]_", names(bretons), value = TRUE)
+)
+set.seed(1)
+breton_mca <- FactoMineR::MCA(bretons[breton_assertions], ncp = 10,
+                              graph = FALSE)
+breton_hcpc <- FactoMineR::HCPC(breton_mca, nb.clust = 3, graph = FALSE)
+stopifnot(identical(rownames(bretons), rownames(breton_hcpc$data.clust)))
+breton_data <- data.frame(
+  bretons[breton_assertions],
+  quality_food_open = as.character(bretons$quality_food_open),
+  profile = factor(breton_hcpc$data.clust[[ncol(breton_hcpc$data.clust)]]),
+  check.names = FALSE
+)
+intro_breton <- paste(
+  "This exploratory survey examines declared positions about an ideal food",
+  "system among respondents living in administrative Brittany.",
+  "The profiles describe configurations of assertions; comments are not",
+  "observed behaviour and do not support causal or regional generalisation."
+)
+request_breton <- paste(
+  "Describe the exploratory groups using several CATDES findings and, when",
+  "available, the selected comments. Keep group identifiers, distinguish",
+  "facts from hypotheses, and do not infer causes or regional differences."
+)
+breton_result <- nail_catdes(
+  dataset = breton_data, num.var = 49, num.textual = 48,
+  textual.sample = 0.5, textual.seed = 123,
+  interpretation_mode = "latent", isolate.groups = FALSE,
+  drop.negative = FALSE, introduction = intro_breton,
+  request = request_breton, generate = FALSE
+)
+nail_evidence(breton_result)
+nail_prompt(breton_result, print = FALSE)
+nail_catdes_enrichment(breton_result)$selected_texts[, c("text_id", "group")]
+
+\dontrun{
+# The second response is created only when generation is requested and
+# the first generation succeeds; it is not run by package checks.
+breton_generated <- nail_catdes(
+  dataset = breton_data, num.var = 49, num.textual = 48,
+  textual.sample = 0.5, textual.seed = 123,
+  interpretation_mode = "latent", isolate.groups = FALSE,
+  drop.negative = FALSE, introduction = intro_breton,
+  request = request_breton, provider = "gemini",
+  model = "gemini-2.5-flash", max_output_tokens = 32768L,
+  max_tries = 1L, timeout = 120, generate = TRUE
+)
+audit <- nail_catdes_enrichment(breton_generated)
+nail_response(breton_generated, print = FALSE)
+audit$first_pass$responses
+audit$second_pass$responses
+}
+}
+\seealso{
+\code{\link[FactoMineR:catdes]{FactoMineR::catdes()}}, \code{\link[=nail_catdes_prep]{nail_catdes_prep()}}, \code{\link[=nail_catdes_ground]{nail_catdes_ground()}}, \code{\link[=nail_catdes_textual]{nail_catdes_textual()}}, \code{\link[=nail_catdes_enrichment]{nail_catdes_enrichment()}}, \code{\link[=nail_catdes_default_blocks]{nail_catdes_default_blocks()}}, \code{\link[=nail_evidence]{nail_evidence()}}, \code{\link[=nail_prompt]{nail_prompt()}}, \code{\link[=nail_prompt_blocks]{nail_prompt_blocks()}}, \code{\link[=nail_response]{nail_response()}}
 }

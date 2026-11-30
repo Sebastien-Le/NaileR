@@ -2,7 +2,7 @@
 % Please edit documentation in R/nail_textual.R
 \name{nail_textual}
 \alias{nail_textual}
-\title{Interpret grouped open-ended textual responses}
+\title{Explore and compare open-ended responses}
 \usage{
 nail_textual(
   dataset,
@@ -11,95 +11,360 @@ nail_textual(
   introduction = NULL,
   request = NULL,
   conclusion = NULL,
-  model = "llama3",
-  provider = c("ollama", "gemini"),
   isolate.groups = TRUE,
+  text_role = c("responses", "comments", "verbatims"),
   sample.pct = 1,
   seed = NULL,
   prompt_style = c("detailed", "compact"),
-  text_role = c("responses", "comments", "verbatims"),
+  default_blocks = c("reading", "interpretation", "local_task"),
+  prompt_overrides = NULL,
+  provider = c("ollama", "gemini"),
+  model = "llama3",
   generate = FALSE,
   ...
 )
 }
 \arguments{
-\item{dataset}{A data frame containing at least one grouping variable
-and one textual variable.}
+\item{dataset}{Data frame containing one group column and one column of written responses.}
 
-\item{num.var}{Index of the grouping variable.}
+\item{num.var}{Column number identifying the groups.}
 
-\item{num.text}{Index of the textual variable.}
+\item{num.text}{Column number containing the written responses.}
 
-\item{introduction}{Study context included in every local LLM prompt.
-A generic default is used when \code{NULL}.}
+\item{introduction}{Study context given to the LLM. A generic introduction is used when \code{NULL}.}
 
-\item{request}{Analytical request included in every local LLM prompt.
-A generic textual-profiling request is used when \code{NULL}.}
+\item{request}{The question you want the LLM to answer. A default is used when \code{NULL}.}
 
-\item{conclusion}{Output instruction appended to every local LLM prompt.
-When \code{NULL}, NaileR requests the canonical structured textual profile.
-A custom value is preserved for backward compatibility; if its output
-format is incompatible with the canonical parser, \code{textual_profiles}
-may report \code{status = "parse_failed"} while preserving the raw response.}
+\item{conclusion}{Instructions for the final answer. By default, NaileR requests a structured profile; custom formatting may prevent automatic parsing.}
 
-\item{model}{Model name for the selected provider (\code{"llama3"} by default
-for Ollama).}
+\item{isolate.groups}{\code{TRUE} (default): one prompt per group; \code{FALSE}: one joint comparison prompt.}
 
-\item{provider}{LLM backend to use for generation. Use \code{"ollama"} for a
-local Ollama model or \code{"gemini"} for Google Gemini via \code{GEMINI_API_KEY}.}
+\item{text_role}{The term used to refer to the texts: \code{"responses"}, \code{"comments"} or \code{"verbatims"}.}
 
-\item{isolate.groups}{Logical. Interpretation is always local-first, one
-group at a time. If \code{TRUE}, return the local prompts/results as a named
-list. If \code{FALSE}, preserve the historical outer return shape by combining
-the independent local prompts/results. No global comparative synthesis is
-performed at this stage.}
+\item{sample.pct}{Share of non-empty comments selected \strong{within each group}, greater than \code{0} and at most \code{1}. This does not change the full text record.}
 
-\item{sample.pct}{Proportion of non-empty texts shown to the LLM within
-each group. This affects only \code{interpretation_input}; the complete
-\code{textual_evidence} object is invariant to this option.}
+\item{seed}{Optional random seed used to reproduce the selection of comments without changing the session’s global random-number state.}
 
-\item{seed}{Optional seed used to sample texts reproducibly without
-altering the user's RNG state.}
+\item{prompt_style}{\code{"detailed"} (default) or \code{"compact"} instructions. The selected texts remain the same.}
 
-\item{prompt_style}{Either \code{"detailed"} or \code{"compact"}.}
+\item{default_blocks}{Optional instruction blocks to include: \code{"reading"}, \code{"interpretation"}, \code{"local_task"}. All three are enabled by default; required blocks remain.}
 
-\item{text_role}{Either \code{"responses"}, \code{"comments"}, or \code{"verbatims"}.}
+\item{prompt_overrides}{Advanced named list replacing the whole \code{reading} and/or \code{interpretation} block, when enabled in \code{default_blocks}. Replacements do not automatically keep scientific cautions.}
 
-\item{generate}{Logical. If \code{FALSE}, return prompt(s) only. If \code{TRUE},
-generate one independent LLM response per group.}
+\item{provider}{LLM provider: \code{"ollama"} (default) or \code{"gemini"}.}
 
-\item{...}{Additional provider-specific generation arguments passed to the
-selected LLM backend.}
+\item{model}{LLM model. When omitted, the provider default is \code{"llama3"} for Ollama or \code{"gemini-2.5-flash"} for Gemini. An explicit name is respected.}
+
+\item{generate}{\code{FALSE} (default): prepare prompts only; \code{TRUE}: request an LLM interpretation.}
+
+\item{...}{Additional provider-specific options. Unknown or incompatible options cause an error, even in preview mode.}
 }
 \value{
-When \code{generate = FALSE}, a character local-first preview when
-\code{isolate.groups = FALSE}, or the exact named local prompts when
-\code{isolate.groups = TRUE}. When \code{generate = TRUE}, a combined data frame
-when \code{isolate.groups = FALSE}, or the named local backend results when
-\code{isolate.groups = TRUE}. Canonical mechanical and semantic artifacts are
-attached as attributes in all cases.
+With \code{generate = FALSE}, \code{nail_textual()} returns \strong{named prompts for the groups} when \code{isolate.groups = TRUE}, or \strong{one joint prompt} when \code{FALSE}. With \code{generate = TRUE}, it returns the corresponding LLM backend results: one per group or one joint result.
+
+In either case, useful details are stored as \strong{attributes} of the result, rather than ordinary \code{$} fields:
+\itemize{
+\item \code{textual_evidence}: the complete set of registered usable texts, text IDs, source rows and group information.
+\item \code{interpretation_input}: which texts were selected for each group and the coverage of that selection.
+\item \code{textual_prompt_blocks} and \code{local_prompts}: the prompt instructions and locally prepared prompts.
+\item \code{textual_profiles}: structured interpretations or their status, one per group in isolated mode or one explicitly joint profile in comparative mode.
+\item \code{textual_settings}: the options used for preparing and generating interpretations.
+\item \code{textual_data_summary}: an older compatibility view.
+\item \code{llm_io}: the exact active prompts and raw responses, when generated.
+}
+
+Use \code{\link[=nail_evidence]{nail_evidence()}} to inspect texts, \code{\link[=nail_prompt]{nail_prompt()}} to inspect the prompt, \code{\link[=nail_prompt_blocks]{nail_prompt_blocks()}} to inspect its instructions, and \code{\link[=nail_response]{nail_response()}} after generation. In joint mode, \code{select = "portfolio"} identifies the comparative prompt and response.
 }
 \description{
-Build complete mechanical textual evidence, select the subset shown to the
-language model, and interpret each group independently before any future
-cross-group synthesis.
+\code{nail_textual()} helps you understand what people say in open-ended responses, comments or verbatims. It keeps track of the original texts, chooses which ones to show to a language model (LLM), and prepares an optional written interpretation. You can describe each group on its own or compare several groups in one response. The LLM interprets the texts; it does not turn them into statistical measurements or verify that its interpretation is correct.
 }
 \details{
-\code{textual_evidence} is produced mechanically from the complete dataset before
-any sampling or LLM call. It contains an exact text registry with stable text
-IDs plus group-level coverage and volume metrics.
+\subsection{What it does}{
 
-\code{interpretation_input} records the exact subset of text IDs shown to the LLM
-and its interpretation coverage. Sampling never changes \code{textual_evidence}.
+Start with a data frame containing \strong{one column that identifies groups} and \strong{one column of written responses}. Each row represents an observation or response. The groups might be consumer categories, products or survey segments. To study a single collection of comments, use a grouping column with one common value, as shown in the Distinction example.
 
-With the default output instruction, each local LLM response is parsed into
-\code{textual_profiles}, which contains the core textual profile, dominant themes,
-within-group coherence (\code{strong}, \code{moderate}, \code{mixed}, or \code{weak}), internal
-diversity, and IDs of representative or tension texts. Referenced IDs must
-exist in the subset actually shown to the LLM.
+NaileR first records all usable texts in \code{textual_evidence}, together with text IDs, their source rows, and basic information about the number and length of responses in each group. It then prepares \code{interpretation_input}: the texts selected for the LLM. These two steps happen in R, before any LLM call. \strong{No statistical test of differences between groups is performed by this function.}
+}
 
-Every successful return carries \code{textual_evidence}, \code{interpretation_input},
-\code{local_prompts}, \code{textual_profiles}, \code{textual_settings},
-\code{textual_data_summary} (historical compatibility view), and canonical
-\code{llm_io} attributes.
+\subsection{Describe groups separately or compare them?}{
+\itemize{
+\item \code{isolate.groups = TRUE} (the default): prepare \strong{one prompt per group}. The LLM can describe recurring ideas, different opinions and tensions within each group independently.
+\item \code{isolate.groups = FALSE}: prepare \strong{one joint prompt} containing selected texts from all groups. The LLM can discuss similarities and differences between the groups in a single interpretation. This is a true joint request, \strong{not} a summary made from several separate responses.
+}
+
+The choice affects how the LLM reads the texts, not the original text records. If the data contain only one effective group, joint mode describes that group without inventing comparisons.
+}
+
+\subsection{What can the LLM say about the comments?}{
+
+A useful interpretation brings out \strong{recurring themes}, less common viewpoints, contradictions and differences in how people express an idea. It should distinguish what respondents \strong{said} from assumptions about their motives or behavior. For example, comments about an environmentally friendly practice do not prove that respondents actually practice it.
+
+The model may suggest a coherent description and identify representative text IDs. With the default final instructions, NaileR attempts to organize the response into \code{textual_profiles}, including themes, variation within the group and references to texts shown to the model. These summaries remain \strong{interpretations to review}, not statistically established findings. A response can also fail to match the expected structure; the raw response is then retained for inspection.
+}
+
+\subsection{How many comments does the LLM read?}{
+\itemize{
+\item \code{sample.pct} sets the proportion of \strong{non-empty comments selected within each group}. Use \code{1} (the default) to include all usable comments. Values must be greater than \code{0} and at most \code{1}.
+\item \code{seed} helps reproduce the same selection when only some comments are used. Sampling is done in R without changing the caller's global random-number state.
+}
+
+Sampling affects only the texts sent to the model. The complete \code{textual_evidence} remains unchanged. \strong{A summary based on a sample should not be presented as an exhaustive account of all comments.}
+}
+
+\subsection{Tell the LLM how to read the comments}{
+\itemize{
+\item \code{introduction}: describe the study, the question asked to respondents and any important context.
+\item \code{request}: explain what you want to understand, such as recurring ideas within groups or contrasts between groups.
+\item \code{conclusion}: say what kind of answer you expect. The default asks for a structured profile. A custom answer format may prevent NaileR from parsing the output into \code{textual_profiles}, even if the raw response is available.
+\item \code{text_role}: choose the word used in the prompt: \code{"responses"} (default), \code{"comments"} or \code{"verbatims"}. This changes the wording, not the texts.
+\item \code{prompt_style}: choose \code{"detailed"} (default) or \code{"compact"} instructions. It changes the guidance to the LLM, not which texts are selected.
+}
+
+For more control, \code{default_blocks} selects the optional instruction blocks \code{reading}, \code{interpretation} and \code{local_task}; all three are included by default. \code{prompt_overrides} can \strong{replace} the complete \code{reading} and/or \code{interpretation} block, but only when that block is enabled. Replacing instructions can remove useful safeguards. To add a sentence without losing them, start with \code{\link[=nail_textual_default_blocks]{nail_textual_default_blocks()}} and extend its text.
+
+The texts, their IDs and the required task/output structure stay managed by NaileR; these arguments do not rewrite the original responses. If you send comments to an external provider, check that sharing the content is appropriate for your study.
+}
+
+\subsection{Preview before generating}{
+
+\code{generate = FALSE} (the default) prepares prompts \strong{without contacting an LLM}. Use \code{\link[=nail_evidence]{nail_evidence()}} to see the registered comments and \code{\link[=nail_prompt]{nail_prompt()}} to inspect the exact prompts. With \code{generate = TRUE}, NaileR requests one response per group in isolated mode, or one response in joint mode. Use \code{\link[=nail_response]{nail_response()}} to inspect the raw response afterward. In joint mode, the active prompt and response can be accessed with \code{select = "portfolio"}.
+}
+}
+\examples{
+## 1. Fabric: inspect comments for one fabric category
+# Question: what do respondents say about fabric category A?
+data(fabric, package = "NaileR")
+fabric_A <- fabric[fabric$Fabric == "A", , drop = FALSE]
+fabric_introduction <- paste(
+  "This dataset contains short comments about fabric category A.",
+  "Class is the grouping variable; the comments are textual responses",
+  "and are not quantitative measurements."
+)
+fabric_request <- paste(
+  "Describe recurring points in the comments within each Class group for",
+  "fabric category A. Preserve variation between respondents and do not",
+  "infer causes or behaviour."
+)
+
+textual_preview <- nail_textual(
+  dataset = fabric_A,
+  num.var = 4,
+  num.text = 3,
+  introduction = fabric_introduction,
+  request = fabric_request,
+  isolate.groups = TRUE,
+  sample.pct = 1,
+  seed = 123,
+  text_role = "responses",
+  generate = FALSE
+)
+
+textual_evidence <- nail_evidence(textual_preview)
+textual_prompts <- nail_prompt(textual_preview, print = FALSE)
+textual_evidence
+textual_prompts
+
+# The evidence keeps the registered text IDs and source rows. The prompts
+# use the selected comments; they do not turn comments into measurements.
+
+# Optional semantic customization replaces complete instruction blocks.
+textual_defaults <- nail_textual_default_blocks(
+  prompt_style = "detailed",
+  text_role = "responses"
+)
+textual_custom <- nail_textual(
+  dataset = fabric_A,
+  num.var = 4,
+  num.text = 3,
+  prompt_overrides = list(
+    interpretation = paste(
+      textual_defaults$interpretation,
+      "Pay special attention to minority viewpoints.",
+      sep = "\n\n"
+    )
+  ),
+  generate = FALSE
+)
+nail_prompt_blocks(textual_custom, select = "interpretation")
+
+## 2. Fabric: compare comments across Class categories
+fabric_joint_introduction <- paste(
+  "This dataset contains short comments about ten fabric types.",
+  "Class is the grouping variable with two categories, 0 and 1."
+)
+fabric_joint_request <- paste(
+  "Compare the comments associated with Class 0 and Class 1.",
+  "Which similarities and differences appear in these two groups?",
+  "Do not infer causes or behaviour from the comments."
+)
+textual_joint <- nail_textual(
+  dataset = fabric,
+  num.var = 4,
+  num.text = 3,
+  introduction = fabric_joint_introduction,
+  request = fabric_joint_request,
+  isolate.groups = FALSE,
+  sample.pct = 1,
+  seed = 123,
+  text_role = "responses",
+  generate = FALSE
+)
+nail_evidence(textual_joint)
+nail_prompt(textual_joint, print = FALSE)
+# The joint option summarizes the same selected comments in one prompt.
+
+## 3. Car Alone: perceived benefits and constraints of individual car use.
+data(car_alone, package = "NaileR")
+car_alone_preview <- nail_textual(
+  dataset = car_alone,
+  num.var = 1,
+  num.text = 2,
+  introduction = paste(
+    "This survey records perceived benefits and constraints of using a car alone.",
+    "The four groups combine declared car use with whether sharing is perceived as restrictive."
+  ),
+  request = paste(
+    "Summarize what respondents literally express about the benefits and constraints",
+    "of car use, preserving differences between the four groups without inferring behaviour."
+  ),
+  isolate.groups = TRUE,
+  sample.pct = 0.5,
+  seed = 20261027,
+  text_role = "comments",
+  generate = FALSE
+)
+nail_evidence(car_alone_preview)
+nail_prompt(car_alone_preview, select = "I take my car alone, and sharing it is for me restrictive",
+            print = FALSE)
+
+# Atomic Habits: responses about giving up air travel and three constructed groups.
+data(atomic_habit_clust, package = "NaileR")
+atomic_plane <- atomic_habit_clust[
+  !is.na(atomic_habit_clust$never_plane_text) &
+    atomic_habit_clust$never_plane_text != "THAT",
+  c(32, 51),
+  drop = FALSE
+]
+atomic_preview <- nail_textual(
+  dataset = atomic_plane,
+  num.var = 2,
+  num.text = 1,
+  introduction = paste(
+    "The survey asks respondents what benefits and constraints they associate",
+    "with giving up air travel. The historical value 'THAT' is excluded because",
+    "it is not a textual response."
+  ),
+  request = paste(
+    "Describe the distinct ways in which the three constructed groups discuss",
+    "reducing air travel. Keep perceived capacity distinct from felt constraint."
+  ),
+  isolate.groups = TRUE,
+  text_role = "responses",
+  generate = FALSE
+)
+nail_evidence(atomic_preview)
+nail_prompt(atomic_preview, select = "1", print = FALSE)
+
+# Rorschach: ten local prompts for the ten inkblots in panel A.
+data(rorschach, package = "NaileR")
+rorschach_A <- droplevels(rorschach[rorschach$Panel == "A", , drop = FALSE])
+rorschach_preview <- nail_textual(
+  dataset = rorschach_A,
+  num.var = 2,
+  num.text = 5,
+  introduction = paste(
+    "Participants described ten Rorschach inkblots in panel A.",
+    "The prompts summarize the recorded descriptions without treating them as diagnoses."
+  ),
+  request = paste(
+    "Describe recurring perceptions associated with each inkblot, preserving",
+    "variation and avoiding psychological or causal claims."
+  ),
+  isolate.groups = TRUE,
+  text_role = "responses",
+  generate = FALSE
+)
+nail_evidence(rorschach_preview)
+length(nail_prompt(rorschach_preview, print = FALSE))
+
+# Distinction: one global profile from 1,225 translated comments on food quality.
+data(distinction, package = "NaileR")
+distinction_text <- data.frame(
+  respondent_scope = factor("All respondents"),
+  quality_food_open = distinction$quality_food_open,
+  check.names = FALSE
+)
+distinction_preview <- nail_textual(
+  dataset = distinction_text,
+  num.var = 1,
+  num.text = 2,
+  introduction = paste(
+    "This survey includes one open question about what respondents mean by",
+    "food quality. The English comments are translations of the original survey",
+    "responses and are analysed as textual material, not as quantitative scores."
+  ),
+  request = paste(
+    "Describe the diversity of representations of food quality in the complete",
+    "corpus. Preserve tensions and minority views, and do not treat a sampled",
+    "preview as an exhaustive account."
+  ),
+  isolate.groups = FALSE,
+  sample.pct = 1,
+  seed = 20261027,
+  text_role = "comments",
+  generate = FALSE
+)
+nail_evidence(distinction_preview)
+cat(substr(nail_prompt(distinction_preview, print = FALSE), 1, 600), "\n")
+
+# Distinction: a reproducible comparative preview across education categories.
+distinction_education_preview <- nail_textual(
+  dataset = distinction,
+  num.var = 4,
+  num.text = 105,
+  introduction = paste(
+    "The same food-quality question is compared descriptively across the",
+    "six observed education categories in the survey."
+  ),
+  request = paste(
+    "Summarize how the food-quality representations expressed in the comments",
+    "vary across education categories. Do not infer education effects or causality."
+  ),
+  isolate.groups = FALSE,
+  sample.pct = 0.1,
+  seed = 20261027,
+  text_role = "comments",
+  generate = FALSE
+)
+nail_evidence(distinction_education_preview)
+cat(substr(
+  nail_prompt(distinction_education_preview, print = FALSE),
+  1,
+  600
+), "\n")
+
+# Optional Gemini generation: one local request per Fabric group.
+# This opt-in block requires a user-managed GEMINI_API_KEY and may make
+# multiple external requests. A parsed profile is not scientific validation.
+\dontrun{
+fabric_gemini <- nail_textual(
+  dataset = fabric_A,
+  num.var = 4,
+  num.text = 3,
+  isolate.groups = TRUE,
+  sample.pct = 1,
+  seed = 123,
+  text_role = "responses",
+  provider = "gemini",
+  model = "gemini-2.5-flash",
+  generate = TRUE
+)
+nail_evidence(fabric_gemini)
+fabric_group <- names(nail_evidence(fabric_gemini)$groups)[[1L]]
+nail_prompt(fabric_gemini, select = fabric_group, print = FALSE)
+nail_response(fabric_gemini, select = fabric_group, print = FALSE)
+}
+}
+\seealso{
+\code{\link[=nail_textual_prep]{nail_textual_prep()}}, \code{\link[=nail_textual_default_blocks]{nail_textual_default_blocks()}}, \code{\link[=nail_textual_contextualized]{nail_textual_contextualized()}}, \code{\link[=nail_catdes_textual]{nail_catdes_textual()}}, \code{\link[=nail_evidence]{nail_evidence()}}, \code{\link[=nail_prompt]{nail_prompt()}}, \code{\link[=nail_prompt_blocks]{nail_prompt_blocks()}}, \code{\link[=nail_response]{nail_response()}}
 }

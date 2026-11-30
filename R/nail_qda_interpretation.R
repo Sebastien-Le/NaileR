@@ -13,7 +13,12 @@
 #' The function does not call an LLM and does not modify the canonical
 #' `product_profiles` evidence. Existing `evidence_ids`, `response_key`, and
 #' `raw_block` fields are preserved so the original LLM proposal and its
-#' evidence remain inspectable.
+#' evidence remain inspectable. A generated interpretation can have status
+#' `"available"`, `"parse_failed"`, or `"insufficient_evidence"`.
+#' `"insufficient_evidence"` is a valid abstention used when no sensory marker
+#' was available for the item under the current statistical or prompt-selection
+#' settings; it is never a reusable sensory profile. Preview objects use
+#' `"not_generated"`.
 #'
 #' @param x An object returned by [nail_qda()] containing a
 #'   `product_interpretations` attribute.
@@ -40,9 +45,18 @@
 #' If at least one interpretation field is supplied, the modified QDA object is
 #' returned. The edited product receives `status = "available"` and
 #' `source = "expert"`.
+#' The statistical `product_profiles` and the original response/evidence IDs
+#' remain unchanged. This function is an expert-editing accessor, not a new
+#' statistical analysis and not an LLM call.
+#'
+#' @seealso [nail_qda()], [nail_qda_space()], [nail_evidence()],
+#'   [nail_prompt()], [nail_response()]
 #'
 #' @examples
 #' \dontrun{
+#' # `data(chocolates)` creates the SensoMineR object `sensochoc`.
+#' data(chocolates, package = "SensoMineR")
+#'
 #' qda <- nail_qda(
 #'   dataset = sensochoc,
 #'   formul = "~Product+Panelist",
@@ -402,6 +416,8 @@ nail_qda_interpretation <- function(
     as.integer(sum(statuses == "parse_failed", na.rm = TRUE))
   interpretations$metadata$n_not_generated <-
     as.integer(sum(statuses == "not_generated", na.rm = TRUE))
+  interpretations$metadata$n_insufficient_evidence <-
+    as.integer(sum(statuses == "insufficient_evidence", na.rm = TRUE))
 
   attr(x, "product_interpretations") <- interpretations
 

@@ -2,7 +2,7 @@
 % Please edit documentation in R/nail_qda.R
 \name{nail_qda}
 \alias{nail_qda}
-\title{Interpret QDA data using evidence-first sensory profiles}
+\title{Describe and compare sensory profiles}
 \usage{
 nail_qda(
   dataset,
@@ -12,104 +12,361 @@ nail_qda(
   introduction = NULL,
   request = NULL,
   conclusion = NULL,
-  model = "llama3",
-  provider = c("ollama", "gemini"),
+  product_knowledge = c("known", "unknown"),
   isolate.groups = FALSE,
-  drop.negative = FALSE,
   proba = 0.05,
   sample.pct = 1,
   sample.method = c("stratified", "top"),
+  drop.negative = FALSE,
   prompt_style = c("detailed", "compact"),
-  product_knowledge = c("known", "unknown"),
+  default_blocks = c("reading", "interpretation", "local_task"),
+  prompt_overrides = NULL,
+  provider = c("ollama", "gemini"),
+  model = "llama3",
   generate = FALSE,
   ...
 )
 }
 \arguments{
-\item{dataset}{A data frame containing the product factor, panelist/design
-variables, and quantitative sensory attributes.}
+\item{dataset}{Data frame containing product IDs, panel/design factors and numeric sensory scores.}
 
-\item{formul}{The analysis-of-variance model evaluated for each sensory
-attribute. The first right-hand-side term is treated as the product factor.}
+\item{formul}{Model applied to each sensory score, for example \code{"~Product+Panelist"}. The first right-hand-side term must be the product factor.}
 
-\item{firstvar}{Index of the first sensory attribute.}
+\item{firstvar}{Column number of the first sensory score.}
 
-\item{lastvar}{Index of the last sensory attribute.}
+\item{lastvar}{Column number of the last sensory score. Sensory columns must be consecutive.}
 
-\item{introduction}{Optional introduction included in the LLM prompt.}
+\item{introduction}{Study context added to the prompt, such as products, panel and scale. Default context when \code{NULL}.}
 
-\item{request}{Optional user request included in the LLM prompt.}
+\item{request}{What you want to understand about the sensory profiles. A default question is provided when \code{NULL}.}
 
-\item{conclusion}{Optional output-instruction block.}
+\item{conclusion}{Instructions for the final answer. Default instructions are provided when \code{NULL}.}
 
-\item{model}{Model name for the selected provider.}
+\item{product_knowledge}{\code{"known"}: meaningful product labels (default); \code{"unknown"}: anonymous stimulus identifiers. This changes instructions, not statistical evidence.}
 
-\item{provider}{LLM backend. Currently \code{"ollama"} or \code{"gemini"}.}
+\item{isolate.groups}{\code{FALSE} (default): one prompt comparing products; \code{TRUE}: a separate prompt for each product.}
 
-\item{isolate.groups}{If \code{FALSE}, one joint portfolio prompt is built. If
-\code{TRUE}, one independent prompt is built per product/stimulus.}
+\item{proba}{Significance threshold passed to \code{SensoMineR::decat()}, default \code{0.05}.}
 
-\item{drop.negative}{If \code{TRUE}, sensory markers below the average profile
-remain in the canonical evidence but are excluded from the LLM evidence.}
+\item{sample.pct}{Share of eligible sensory markers sent to the LLM, default \code{1} (all eligible markers). Does not sample data rows.}
 
-\item{proba}{Significance threshold passed to \code{\link[SensoMineR:decat]{SensoMineR::decat()}}.}
+\item{sample.method}{\code{"stratified"} (default) combines strong and some lower-ranked markers; \code{"top"} retains the strongest markers.}
 
-\item{sample.pct}{Proportion of eligible retained markers included in the
-LLM evidence. Selection is deterministic and does not alter
-\code{product_profiles}.}
+\item{drop.negative}{\code{TRUE} excludes below-reference sensory markers from the prompt, not from \code{product_profiles}. Default \code{FALSE}.}
 
-\item{sample.method}{Marker-selection strategy when \code{sample.pct < 1}.
-\code{"stratified"} (default) uses an anchor + exploration strategy: the
-strongest retained markers form the statistical backbone and the remaining
-slots sample lower-ranked retained evidence. When the anchor contains only
-one direction, the strongest opposite-direction marker is prioritized when
-available. \code{"top"} keeps only the statistically strongest eligible markers.}
+\item{prompt_style}{\code{"detailed"} (default) or \code{"compact"} LLM instructions. Does not change the sensory statistics.}
 
-\item{prompt_style}{Either \code{"detailed"} or \code{"compact"}.}
+\item{default_blocks}{Optional instruction blocks: \code{"reading"}, \code{"interpretation"}, \code{"local_task"}; all three are enabled by default.}
 
-\item{product_knowledge}{Either \code{"known"} for meaningful product names or
-\code{"unknown"} for identifier-like stimulus labels.}
+\item{prompt_overrides}{Advanced named list replacing a complete enabled \code{reading} and/or \code{interpretation} block; the defaults are not automatically retained.}
 
-\item{generate}{If \code{FALSE}, build prompt(s) without calling an LLM. If
-\code{TRUE}, call the selected backend.}
+\item{provider}{LLM provider: \code{"ollama"} (default) or \code{"gemini"}.}
 
-\item{...}{Additional provider-specific generation arguments.}
+\item{model}{LLM name. When omitted, \code{"llama3"} for Ollama or \code{"gemini-2.5-flash"} for Gemini. Explicit model names are respected.}
+
+\item{generate}{\code{FALSE} (default): prepare prompts only; \code{TRUE}: ask the LLM to interpret.}
+
+\item{...}{Extra provider-specific generation options. Unknown or incompatible options cause an error even in preview mode.}
 }
 \value{
-For backward compatibility, the outer return type remains:
-a prompt string or named list of prompts when \code{generate = FALSE}, and a
-backend data frame or named list of backend data frames when
-\code{generate = TRUE}.
-
-The following analytical artifacts are attached:
+The main result depends on the two options \code{generate} and \code{isolate.groups}:
 \itemize{
-\item \code{product_profiles}: canonical R evidence, including adjusted means for
-every sensory attribute and retained \code{decat()} markers.
-\item \code{product_interpretations}: reusable PASS1 LLM interpretations for each
-product/stimulus, linked to the evidence IDs actually shown to the LLM.
-When generation has not run, status is \code{not_generated}; malformed
-reusable blocks are marked \code{parse_failed} rather than reconstructed.
-\item \code{interpretation_evidence}: deterministic subset selected for the LLM.
-\item \code{semantic_facing_evidence}: explicit factual sensory statements.
-\item \code{llm_io}: exact prompts and raw LLM responses used by
-\code{\link[=nail_prompt]{nail_prompt()}} and \code{\link[=nail_response]{nail_response()}}.
-\item \code{decat_result}: original standardized \code{decat()} result.
-\item \code{qda_settings}: execution settings.
+\item With \code{generate = FALSE}, a \strong{named list of prompts}: one entry named \code{portfolio} when all products are considered together, or one entry per product when analysed separately.
+\item With \code{generate = TRUE}, a \strong{single backend data frame} for a joint interpretation, or a \strong{named list of backend data frames} for separate interpretations.
 }
 
-\code{profile_summary} is retained temporarily as a deprecated compatibility
-view for older workflows. It is not canonical QDA evidence and is not
-used by the rebuilt \code{\link[=nail_qda_space]{nail_qda_space()}} implementation.
+In both cases, the result also carries useful \strong{attributes}, rather than ordinary \code{$} columns:
+\itemize{
+\item \code{product_profiles}: \strong{complete sensory evidence} computed in R, with adjusted means for all selected sensory attributes and retained markers from \code{decat()} (including p-values and \code{v.test} when supplied).
+\item \code{interpretation_evidence}: the subset of sensory markers chosen for the prompt.
+\item \code{semantic_facing_evidence}: plain-language statements based on those selected markers.
+\item \code{product_interpretations}: structured product interpretations and their status. Without generation, the status is \code{"not_generated"}; a failed parse or insufficient evidence is identified rather than presented as a validated description.
+\item \code{qda_prompt_blocks}: ordered instruction blocks used to build the prompts.
+\item \code{llm_io}: exact prompts and raw responses, if generated.
+\item \code{decat_result}: retained original statistical result.
+\item \code{qda_settings}: settings used for the analysis.
+\item \code{profile_summary}: older compatibility view; not the canonical statistical evidence.
+}
+
+Use \code{\link[=nail_evidence]{nail_evidence()}} to inspect the statistical evidence, \code{\link[=nail_prompt]{nail_prompt()}} to inspect the prompt, \code{\link[=nail_prompt_blocks]{nail_prompt_blocks()}} to inspect its instructions, and \code{\link[=nail_response]{nail_response()}} after generation. The \code{product_interpretations} attribute is intended for use in subsequent workflows, but its content must still be checked against the statistical evidence.
 }
 \description{
-\code{nail_qda()} first computes a canonical R-derived sensory profile for every
-product or stimulus using \code{\link[SensoMineR:decat]{SensoMineR::decat()}}. The statistical evidence is
-kept separate from the subset shown to the LLM. The LLM then interprets
-explicit sensory facts derived from the selected evidence.
+\code{nail_qda()} helps you understand \strong{which sensory characteristics distinguish products}. It first calculates the sensory profiles in R with \code{SensoMineR::decat()}. It then prepares a prompt so a large language model (LLM) can describe each product or compare several products. The LLM interprets the results calculated by R; it does not calculate the sensory statistics.
 }
 \details{
-The canonical \code{product_profiles} object is invariant to \code{generate},
-\code{isolate.groups}, \code{sample.pct}, \code{sample.method}, \code{drop.negative},
-\code{prompt_style}, and \code{product_knowledge}. These arguments only affect the
-interpretation layer.
+\subsection{What it does}{
+
+Start with a data frame containing the products or stimuli, the people who assessed them, any relevant design factors (such as the session), and their \strong{numeric sensory ratings}. For example, panelists might rate the sweetness, bitterness, firmness and aroma of several chocolates.
+
+For every sensory attribute, NaileR uses the model specified in \code{formul} and calls \code{\link[SensoMineR:decat]{SensoMineR::decat()}} to obtain \strong{adjusted means} and the characteristics associated with each product. The complete result is kept in \code{product_profiles}, even when you choose to show the LLM only part of it.
+
+This is a \strong{sensory description}, not a preference test. A chocolate with a higher bitterness score is not necessarily a better or worse chocolate.
+}
+
+\subsection{Describe the study design}{
+
+Three arguments identify the data to analyse:
+\itemize{
+\item \code{dataset}: your data frame, with product and panel information and sensory measurements.
+\item \code{formul}: the model for each sensory attribute. For example, \code{"~Product+Panelist"} includes the product and panelist effects; \code{"~Product+Panelist+Session"} also accounts for a session factor. \strong{The first term on the right-hand side must be the product factor.} Choose the model to match your actual experimental design.
+\item \code{firstvar} and \code{lastvar}: the numbers of the first and last \strong{sensory measurement columns}. These columns must be consecutive; \code{lastvar} defaults to the last column.
+}
+
+The formula is used for statistical estimation in R, not as instructions to the LLM.
+}
+
+\subsection{How to read the sensory evidence}{
+\itemize{
+\item \strong{Adjusted means}: the estimated average score for each product and sensory attribute, taking into account the factors in the model.
+\item \strong{Higher or lower characteristics}: a product may have a higher or lower adjusted score for an attribute than the reference mean across the studied products. These are \strong{relative descriptions}, not claims about quality or preference.
+\item \strong{Statistically selected characteristics}: \code{decat()} identifies the descriptors retained under the chosen significance threshold (\code{proba}, default \code{0.05}). A small p-value is not a measure of how important an attribute is to consumers.
+}
+
+For example, “Product A is more bitter and less sweet” describes a pattern of measured sensory intensities. It does \strong{not} show that people dislike A, explain why it tastes that way, or prove that bitterness causes a preference.
+}
+
+\subsection{Describe products separately or together}{
+\itemize{
+\item \code{isolate.groups = FALSE} (default): prepare \strong{one joint prompt} with the selected sensory characteristics of all products. This is useful for comparisons.
+\item \code{isolate.groups = TRUE}: prepare \strong{one prompt per product}, so the LLM can describe each product without seeing the other products' detailed profiles in that prompt.
+}
+
+This choice changes the interpretation, \strong{not the statistical results}. A joint interpretation is one LLM request, not a combination of separately generated descriptions.
+}
+
+\subsection{How much evidence should the LLM see?}{
+\itemize{
+\item \code{proba} sets the significance threshold used by \code{decat()} \strong{when calculating the statistical profiles}.
+\item \code{sample.pct} (default \code{1}) sets the share of \strong{eligible sensory markers} sent to the LLM. It does \strong{not} sample panelists or product rows.
+\item \code{sample.method = "top"} keeps the strongest eligible markers. \code{"stratified"} (default) keeps strong markers and includes some lower-ranked ones, potentially from the opposite direction.
+\item \code{drop.negative = TRUE} hides \strong{below-reference} sensory markers from the prompt. It does not erase these results from \code{product_profiles}. Keeping both higher and lower characteristics is often important for a balanced description.
+}
+
+\code{sample.pct}, \code{sample.method} and \code{drop.negative} affect the \strong{evidence shown to the LLM}, not the complete statistical profile. The retained markers originate from \code{decat()}; NaileR does not ask the LLM to estimate them.
+}
+
+\subsection{Explain the context without imposing an interpretation}{
+\itemize{
+\item \code{introduction} explains the products, evaluation scale, panel and study context.
+\item \code{request} states the scientific question, such as “Describe the sensory differences among the chocolates.”
+\item \code{conclusion} specifies the expected form of the answer.
+\item \code{product_knowledge = "known"} (default) means product labels are meaningful names. With \code{"unknown"}, labels are treated as \strong{anonymous stimulus IDs}; any descriptive nickname suggested by the LLM must be supported by the displayed sensory pattern. Neither setting gives the model additional verified product knowledge.
+\item \code{prompt_style} chooses \code{"detailed"} (default) or \code{"compact"} instructions.
+}
+
+Context helps the LLM understand the study; \strong{it is not statistical evidence}. The model must not invent descriptors, product ingredients, causes or preferences that the data do not establish.
+
+For advanced use, \code{default_blocks} selects optional prompt instructions (\code{reading}, \code{interpretation}, \code{local_task}). \code{prompt_overrides} \strong{replaces} the complete \code{reading} and/or \code{interpretation} block when enabled. Replacing a block can remove safeguards. Use \code{\link[=nail_qda_default_blocks]{nail_qda_default_blocks()}} to retrieve and extend the default wording instead of silently losing it.
+}
+
+\subsection{Preview the analysis before asking an LLM}{
+
+With \code{generate = FALSE} (default), no LLM is contacted: NaileR prepares the prompts and keeps the complete statistical evidence for inspection. Use \code{\link[=nail_evidence]{nail_evidence()}} to inspect the evidence, \code{\link[=nail_prompt]{nail_prompt()}} to read the exact prompt, and \code{\link[=nail_prompt_blocks]{nail_prompt_blocks()}} to inspect its instructions. With \code{generate = TRUE}, it sends the prompt to the selected provider and model; use \code{\link[=nail_response]{nail_response()}} to read the LLM response.
+
+An interpretation generated by an LLM is a proposal to review against the measured results. Its wording does not constitute a new statistical test or proof of scientific validity.
+}
+}
+\examples{
+# The examples below build previews only: no LLM call is made.
+
+## 1. Chocolates: compare sensory profiles
+# Question: which sensory descriptors distinguish each product from the
+# mean profile of the products?
+data(chocolates, package = "SensoMineR")
+
+chocolate_preview <- nail_qda(
+  dataset = sensochoc,
+  formul = "~Product+Panelist",
+  firstvar = 5,
+  lastvar = 18,
+  isolate.groups = TRUE,
+  sample.pct = 1,
+  generate = FALSE
+)
+
+chocolate_evidence <- nail_evidence(chocolate_preview)
+chocolate_prompt <- nail_prompt(chocolate_preview, print = FALSE)
+chocolate_evidence
+chocolate_prompt
+
+# HIGHER and LOWER are relative to the product mean. They are not
+# overall quality scores.
+
+## 2. Chocolates: prepare one joint prompt
+chocolate_joint <- nail_qda(
+  dataset = sensochoc,
+  formul = "~Product+Panelist",
+  firstvar = 5,
+  lastvar = 18,
+  isolate.groups = FALSE,
+  sample.pct = 1,
+  generate = FALSE
+)
+nail_evidence(chocolate_joint)
+nail_prompt(chocolate_joint, print = FALSE)
+# The joint option keeps the same sensory evidence in one prompt.
+
+## 3. Strawberries: a repeated-panel design and a joint prompt
+data(qda_strawberries)
+strawberry_preview <- nail_qda(
+  dataset = qda_strawberries,
+  formul = "~Product+Panelist+Session",
+  firstvar = 4,
+  lastvar = 13,
+  product_knowledge = "unknown",
+  isolate.groups = FALSE,
+  generate = FALSE
+)
+nail_evidence(strawberry_preview)
+cat(substr(nail_prompt(strawberry_preview, print = FALSE), 1, 700), "\n")
+
+## 4. Apples: preserve clarified skin descriptor labels
+data(qda_apples)
+apple_preview <- nail_qda(
+  dataset = qda_apples,
+  formul = "~Product+Panelist+Session",
+  firstvar = 4,
+  lastvar = 27,
+  product_knowledge = "unknown",
+  generate = FALSE
+)
+apple_evidence <- nail_evidence(apple_preview)
+apple_prompt <- nail_prompt(apple_preview, print = FALSE)
+apple_attributes <- apple_evidence$products[[1L]]$adjusted_means$attribute
+stopifnot("Texture_SkinResistance" \%in\% apple_attributes,
+          "Texture_SkinThickness" \%in\% apple_attributes)
+cat(substr(apple_prompt, 1, 700), "\n")
+
+## 5. Perfumes: inspect product names after Latin-1 decoding
+data(qda_perfumes)
+perfume_preview <- nail_qda(
+  dataset = qda_perfumes,
+  formul = "~Product+Panelist+Session",
+  firstvar = 4,
+  lastvar = 15,
+  product_knowledge = "known",
+  drop.negative = TRUE,
+  generate = FALSE
+)
+nail_evidence(perfume_preview)
+cat(substr(nail_prompt(perfume_preview, print = FALSE), 1, 700), "\n")
+
+## 6. Melons: no artificial Session factor
+data(qda_melons)
+melon_preview <- nail_qda(
+  dataset = qda_melons,
+  formul = "~Product+Panelist",
+  firstvar = 3,
+  lastvar = 12,
+  product_knowledge = "unknown",
+  isolate.groups = TRUE,
+  generate = FALSE
+)
+melon_product <- names(nail_evidence(melon_preview)$products)[[1L]]
+nail_evidence(melon_preview, select = melon_product)
+cat(substr(nail_prompt(melon_preview, select = melon_product, print = FALSE),
+          1, 700), "\n")
+
+## 7. Add scientific context without changing the evidence
+strawberry_context <- paste(
+  "This sensory study compares four strawberry products evaluated by a panel",
+  "over two observed sessions. The descriptors cover appearance, odor,",
+  "texture, taste, and flavor."
+)
+strawberry_context_preview <- nail_qda(
+  dataset = qda_strawberries,
+  formul = "~Product+Panelist+Session",
+  firstvar = 4,
+  lastvar = 13,
+  introduction = strawberry_context,
+  request = paste(
+    "Describe the overall sensory profile of each strawberry product by",
+    "grouping related attributes together. Keep HIGHER and LOWER relative",
+    "to the mean profile of the products and do not infer preference or cause."
+  ),
+  generate = FALSE
+)
+identical(
+  nail_evidence(strawberry_preview),
+  nail_evidence(strawberry_context_preview)
+)
+
+## 8. Generate and inspect a response when a backend is configured
+\dontrun{
+strawberry_generated <- nail_qda(
+  dataset = qda_strawberries,
+  formul = "~Product+Panelist+Session",
+  firstvar = 4,
+  lastvar = 13,
+  introduction = strawberry_context,
+  request = "Describe each product from the displayed evidence.",
+  provider = "ollama",
+  model = "mistral-small3.2",
+  isolate.groups = TRUE,
+  generate = TRUE
+)
+nail_response(strawberry_generated, print = FALSE)
+nail_prompt(strawberry_generated, print = FALSE)
+nail_evidence(strawberry_generated)
+}
+
+## 9. Keep product identities when product knowledge is unknown
+unknown_product_preview <- nail_qda(
+  dataset = qda_perfumes,
+  formul = "~Product+Panelist+Session",
+  firstvar = 4,
+  lastvar = 15,
+  product_knowledge = "unknown",
+  isolate.groups = TRUE,
+  generate = FALSE
+)
+names(nail_evidence(unknown_product_preview)$products)
+
+## 10. Compare local and joint prompt contracts
+local_strawberry <- nail_qda(
+  dataset = qda_strawberries,
+  formul = "~Product+Panelist+Session",
+  firstvar = 4,
+  lastvar = 13,
+  isolate.groups = TRUE,
+  generate = FALSE
+)
+joint_strawberry <- nail_qda(
+  dataset = qda_strawberries,
+  formul = "~Product+Panelist+Session",
+  firstvar = 4,
+  lastvar = 13,
+  isolate.groups = FALSE,
+  generate = FALSE
+)
+length(nail_prompt(local_strawberry, print = FALSE))
+length(nail_prompt(joint_strawberry, print = FALSE))
+
+## 11. The melons are retained as a complementary small study
+melon_evidence <- nail_evidence(melon_preview)
+c("DAI", "DHL", "HL", "KS", "TAKI", "TL3") \%in\%
+  names(melon_evidence$products)
+
+## 12. Optional Gemini generation for the chocolate study
+# The sensory panel has six products; local generation makes one request
+# per product. This opt-in block requires a user-managed GEMINI_API_KEY.
+\dontrun{
+chocolate_gemini <- nail_qda(
+  dataset = sensochoc,
+  formul = "~Product+Panelist",
+  firstvar = 5,
+  lastvar = 18,
+  isolate.groups = TRUE,
+  provider = "gemini",
+  model = "gemini-2.5-flash",
+  generate = TRUE
+)
+nail_evidence(chocolate_gemini)
+chocolate_group <- names(nail_evidence(chocolate_gemini)$products)[[1L]]
+nail_prompt(chocolate_gemini, select = chocolate_group, print = FALSE)
+nail_response(chocolate_gemini, select = chocolate_group, print = FALSE)
+}
+}
+\seealso{
+\code{\link[SensoMineR:decat]{SensoMineR::decat()}}, \code{\link[=nail_qda_default_blocks]{nail_qda_default_blocks()}}, \code{\link[=nail_qda_interpretation]{nail_qda_interpretation()}}, \code{\link[=nail_qda_space]{nail_qda_space()}}, \code{\link[=nail_evidence]{nail_evidence()}}, \code{\link[=nail_prompt]{nail_prompt()}}, \code{\link[=nail_prompt_blocks]{nail_prompt_blocks()}}, \code{\link[=nail_response]{nail_response()}}
 }

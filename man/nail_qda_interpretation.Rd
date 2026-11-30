@@ -48,6 +48,9 @@ when \code{print = FALSE}.
 If at least one interpretation field is supplied, the modified QDA object is
 returned. The edited product receives \code{status = "available"} and
 \code{source = "expert"}.
+The statistical \code{product_profiles} and the original response/evidence IDs
+remain unchanged. This function is an expert-editing accessor, not a new
+statistical analysis and not an LLM call.
 }
 \description{
 \code{nail_qda_interpretation()} provides a simple expert-in-the-loop interface
@@ -64,10 +67,18 @@ object.
 The function does not call an LLM and does not modify the canonical
 \code{product_profiles} evidence. Existing \code{evidence_ids}, \code{response_key}, and
 \code{raw_block} fields are preserved so the original LLM proposal and its
-evidence remain inspectable.
+evidence remain inspectable. A generated interpretation can have status
+\code{"available"}, \code{"parse_failed"}, or \code{"insufficient_evidence"}.
+\code{"insufficient_evidence"} is a valid abstention used when no sensory marker
+was available for the item under the current statistical or prompt-selection
+settings; it is never a reusable sensory profile. Preview objects use
+\code{"not_generated"}.
 }
 \examples{
 \dontrun{
+# `data(chocolates)` creates the SensoMineR object `sensochoc`.
+data(chocolates, package = "SensoMineR")
+
 qda <- nail_qda(
   dataset = sensochoc,
   formul = "~Product+Panelist",
@@ -91,4 +102,8 @@ qda <- nail_qda_interpretation(
 )
 }
 
+}
+\seealso{
+\code{\link[=nail_qda]{nail_qda()}}, \code{\link[=nail_qda_space]{nail_qda_space()}}, \code{\link[=nail_evidence]{nail_evidence()}},
+\code{\link[=nail_prompt]{nail_prompt()}}, \code{\link[=nail_response]{nail_response()}}
 }

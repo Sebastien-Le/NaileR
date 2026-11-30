@@ -1,3 +1,38 @@
+# NaileR 2.2.0
+
+This release consolidates the analytical and documentation workflows used to
+interpret statistical profiles, observed categories, constructed groups, and
+numerical or factorial dimensions with the assistance of large language models.
+Statistical computation remains in R; generated interpretations remain subject
+to critical assessment by the analyst.
+
+## Main analyses
+
+* Stabilized six principal analysis functions: `nail_catdes()`,
+  `nail_condes()`, `nail_qda()`, `nail_descfreq()`, `nail_textual()`,
+  and `nail_qda_space()`.
+* Preserved the common inspection interface through `nail_evidence()`,
+  `nail_prompt()`, and `nail_response()`, with no-model previews via
+  `generate = FALSE`.
+* Consolidated the direct CATDES textual-enrichment workflow through
+  `nail_catdes(..., num.textual = ...)` while retaining the separate
+  `nail_catdes_textual()` composition interface.
+* Retained optional CATDES epistemic review through
+  `nail_catdes_ground()`, distinct from textual enrichment, without
+  claiming automatic scientific validation.
+
+## Documentation and reproducibility
+
+* Added the package-level `?NaileR` getting-started help page and
+  consolidated examples for the principal analyses and common accessors.
+* Updated the package description, README, and citation to emphasize
+  LLM-assisted interpretation of statistical profiles and latent dimensions,
+  acknowledging the methodological foundations in FactoMineR and SensoMineR.
+* Expanded documented teaching and sensory datasets, and retained two
+  worked-example vignettes.
+* Validated the stabilized workflows using automated tests and package checks;
+  generation requiring Ollama or Gemini remains optional.
+
 # NaileR 2.1.0
 
 This release introduces the evidence-first analytical architecture that will

@@ -2,7 +2,7 @@
 % Please edit documentation in R/nail_qda_space.R
 \name{nail_qda_space}
 \alias{nail_qda_space}
-\title{Interpret the sensory product space derived from QDA profiles}
+\title{Find and describe the main sensory oppositions between products}
 \usage{
 nail_qda_space(
   x,
@@ -27,88 +27,172 @@ nail_qda_space(
 }
 \arguments{
 \item{x}{Preferably an object returned by \code{\link[=nail_qda]{nail_qda()}}. A raw \code{decat} result
-containing \code{adjmean} is accepted for compatibility, but reusable product
-interpretations and canonical QDA marker evidence are then unavailable.}
+containing \code{adjmean} is also accepted for historical compatibility. In
+that mode, reusable product interpretations and canonical QDA marker
+evidence are unavailable.}
 
-\item{profile_summary}{Deprecated compatibility argument. It is ignored by
-the rebuilt evidence-first implementation.}
+\item{profile_summary}{Deprecated compatibility argument. It is retained in
+the public interface but ignored by the current workflow.}
 
-\item{llm_product_summaries}{Deprecated compatibility argument. It is ignored;
-reusable product interpretations now come directly from \code{\link[=nail_qda]{nail_qda()}}.}
+\item{llm_product_summaries}{Deprecated compatibility argument. It is
+retained in the public interface but ignored; reusable product
+interpretations come from \code{\link[=nail_qda]{nail_qda()}}.}
 
-\item{ncp}{Number of PCA dimensions to compute.}
+\item{ncp}{Number of PCA dimensions to compute. The default is \code{2}. The
+actual number cannot exceed the available product-space dimensions.}
 
-\item{scale.unit}{Logical; whether sensory attributes are standardized in
-the PCA. The rebuilt workflow defaults to \code{TRUE}.}
+\item{scale.unit}{Logical; if \code{TRUE} (the default), standardize the sensory
+attributes before the PCA. This changes the geometry of the product space,
+not the adjusted means produced by QDA.}
 
 \item{min_inertia_pct}{Minimum percentage of inertia required for a computed
-dimension to receive a prompt.}
+dimension to be retained and receive a prompt. Use \code{0} when you want to
+inspect every computed dimension.}
 
-\item{top_n_var}{Maximum number of continuous sensory associations retained
-from the latent \code{\link[=nail_condes]{nail_condes()}} characterization for each dimension.}
+\item{top_n_var}{Maximum number of sensory associations retained for each
+dimension.}
 
-\item{top_n_products}{Number of extreme products displayed at each end.}
+\item{top_n_products}{Number of products selected at each end of a retained
+dimension.}
 
-\item{top_n_profile_markers}{Maximum number of product QDA markers displayed
-within each role (reinforcing, additional, conflicting).}
+\item{top_n_profile_markers}{Maximum number of QDA markers retained within
+each product-marker role: \code{reinforcing}, \code{conflicting}, or \code{additional}.}
 
-\item{condes_proba}{Significance threshold used by the internal
-\code{\link[=nail_condes]{nail_condes()}} characterization of each PCA dimension.}
+\item{condes_proba}{Significance threshold used when selecting the sensory
+associations that characterize each dimension.}
 
-\item{expertise_mode}{Interpretation mode: \code{"sensory"}, \code{"positioning"}, or
-\code{"hybrid"}.}
+\item{expertise_mode}{Requested interpretation mode: \code{"sensory"} (default),
+\code{"positioning"}, or \code{"hybrid"}. It changes the wording of the request,
+not the PCA or the statistical evidence.}
 
-\item{introduction}{Optional introduction included in every axis prompt.}
+\item{introduction}{Optional context included in every axis prompt.}
 
-\item{request}{Optional analytical request included in every axis prompt.}
+\item{request}{Optional analytical question included in every axis prompt.}
 
-\item{conclusion}{Optional final output-instruction block.}
+\item{conclusion}{Optional instructions for the end of every axis response.}
 
-\item{model}{Model name for the selected provider.}
+\item{model}{Model name for the selected provider. When omitted, the model
+is chosen automatically: \code{"llama3"} for Ollama or \code{"gemini-2.5-flash"}
+for Gemini. Explicit model names are respected.}
 
-\item{provider}{LLM backend: \code{"ollama"} or \code{"gemini"}.}
+\item{provider}{LLM backend, either \code{"ollama"} or \code{"gemini"}. The default is
+\code{"ollama"}.}
 
-\item{generate}{If \code{FALSE}, build prompts without calling the final LLM. If
-\code{TRUE}, call the selected backend once per retained axis.}
+\item{generate}{If \code{FALSE} (the default), prepare prompts without an LLM
+call. If \code{TRUE}, call the selected backend once per retained dimension.}
 
-\item{...}{Additional provider-specific arguments for the final LLM calls.}
+\item{...}{Additional provider-specific options for the final LLM calls.
+Unknown or incompatible options are rejected, including in preview mode.}
 }
 \value{
-A named list of exact prompts when \code{generate = FALSE}, or a named
-list of backend results when \code{generate = TRUE}.
+With \code{generate = FALSE}, a named list of exact prompts, one per
+retained dimension. With \code{generate = TRUE}, a named list of backend
+results. If no dimension reaches \code{min_inertia_pct}, the result has no
+retained axes and no final LLM responses.
 
-Attached analytical artifacts include:
-\itemize{
-\item \code{qda_space_evidence}: canonical product-space evidence containing the
-adjusted means, PCA, eigenvalues, retained axes, latent continuous
-profiles, and product evidence.
-\item \code{axis_condes}: the actual preview objects returned by the internal
-\code{\link[=nail_condes]{nail_condes()}} calls, one per retained axis.
-\item \code{product_profiles}: canonical QDA evidence when available.
-\item \code{product_interpretations}: retained model-assisted or expert-edited
-product interpretations when available.
-\item \code{llm_io}: exact final prompts and raw final LLM responses for
-\code{\link[=nail_prompt]{nail_prompt()}} and \code{\link[=nail_response]{nail_response()}}.
-}
+The analytical objects are attached as attributes rather than added as
+\code{$} fields. Use \code{nail_evidence(x)} to inspect the statistical evidence and
+\code{nail_prompt(x, print = FALSE)} to retrieve prompts. Use
+\code{nail_response(x, print = FALSE)} only when generation was actually
+performed; it retrieves the stored final LLM responses.
+
+The main attached objects are \code{qda_space_evidence} (also available through
+the compatibility alias \code{qda_space}), \code{axis_condes}, \code{product_profiles},
+\code{product_interpretations}, and \code{llm_io}. The last object contains the exact
+final prompts and raw responses when axes were generated.
 }
 \description{
-\code{nail_qda_space()} interprets the main dimensions of the product space built
-from QDA adjusted means. The normal workflow is:
+After a quantitative descriptive analysis (QDA), the adjusted sensory means
+show how products differ for each attribute. \code{nail_qda_space()} answers the
+next practical question: which main sensory oppositions organize these
+products, and which products and attributes describe their two ends?
 }
 \details{
-\code{nail_qda()} -> optional expert revision with
-\code{\link[=nail_qda_interpretation]{nail_qda_interpretation()}} -> \code{nail_qda_space()}.
+The function builds a product space from the adjusted means produced by
+\code{\link[=nail_qda]{nail_qda()}}, characterizes its main dimensions, and prepares a separate
+interpretation prompt for each retained dimension. It can prepare the
+prompts only, or optionally ask an LLM to write the final description.
+\subsection{General workflow}{
 
-Internally, a PCA is computed from the canonical adjusted product means.
-Each retained PCA dimension is then characterized by a real call to
-\code{\link[=nail_condes]{nail_condes()}} in latent mode, with \code{generate = FALSE}. The continuous
-attribute associations from that characterization define the sensory
-continuum of the axis. The discretized \code{nail_condes()} end profiles are
-retained in the attached evidence for traceability but are deliberately not
-shown in the final product-space prompt: actual products at the extremes
-provide the pole exemplars.
+A typical analysis follows these steps:
+\enumerate{
+\item \code{\link[=nail_qda]{nail_qda()}} estimates adjusted means and product-level sensory markers.
+\item \code{nail_qda_space()} computes a PCA of the adjusted product profiles.
+\item Each retained dimension is described by its associated sensory
+attributes.
+\item Products near the two ends of a dimension are selected as concrete
+examples, together with their QDA markers. A marker can be
+\code{reinforcing}, \code{conflicting}, or \code{additional} relative to the axis
+associations.
+\item If \code{generate = TRUE}, the selected LLM receives the statistical evidence
+and writes an interpretation for each retained dimension.
+}
 
-Product-level interpretation combines PCA geometry, canonical QDA markers,
-and the retained \code{product_interpretations} from \code{\link[=nail_qda]{nail_qda()}}. Expert-edited
-interpretations are therefore used automatically when present.
+The description of an axis and the description of a product are different
+pieces of evidence. An axis summarizes the structure of the product space.
+A product interpretation from \code{\link[=nail_qda]{nail_qda()}} is built upstream from the
+product's QDA profile; it does not use the PCA position computed here. When
+available, that interpretation is reused as contextual evidence while the
+axes are interpreted alongside the products' positions and markers in the
+space. Expert-edited interpretations from \code{\link[=nail_qda_interpretation]{nail_qda_interpretation()}} are
+reused in the same way. Model-assisted product interpretations remain
+identified as such in the evidence.
+
+The returned evidence keeps the adjusted means, PCA coordinates, eigenvalues,
+contributions, cos2, axis associations, product markers, and prompts
+separate from any LLM response. Use \code{generate = FALSE} to inspect this
+material without making an external call.
+}
+
+\subsection{Important limits}{
+
+The sign of a PCA axis is arbitrary: the labels "positive", "negative",
+"higher", and "lower" describe the displayed orientation, not an absolute
+property of a product. A dimension can also be dominated by one product.
+Contribution measures how much a product helps define an axis, whereas cos2
+measures how well the product is represented on that axis; they are not
+interchangeable.
+
+\code{min_inertia_pct} can exclude a computed dimension from the prompts, even
+when \code{ncp} requests it. Asking for two dimensions therefore does not
+guarantee that two prompts are returned. Finally, the sensory results do not
+prove preference, overall quality, market success, or causality. An LLM
+interpretation is not an independent validation of the statistical result.
+}
+}
+\examples{
+# Build and inspect a product space without making an LLM call.
+data(qda_apples, package = "NaileR")
+
+res_qda <- nail_qda(
+  dataset = qda_apples,
+  formul = "~Product+Panelist+Session",
+  firstvar = 4,
+  lastvar = 27,
+  isolate.groups = TRUE,
+  generate = FALSE
+)
+
+res_space <- nail_qda_space(
+  res_qda,
+  generate = FALSE
+)
+
+nail_evidence(res_space)
+nail_prompt(res_space, print = FALSE)
+
+\dontrun{
+# Optional final interpretation. This requires a configured Gemini API key.
+res_space_gemini <- nail_qda_space(
+  res_qda,
+  provider = "gemini",
+  model = "gemini-2.5-flash",
+  generate = TRUE
+)
+nail_response(res_space_gemini, print = FALSE)
+}
+}
+\seealso{
+\code{\link[=nail_qda]{nail_qda()}}, \code{\link[=nail_qda_interpretation]{nail_qda_interpretation()}}, \code{\link[=nail_condes]{nail_condes()}},
+\code{\link[=nail_evidence]{nail_evidence()}}, \code{\link[=nail_prompt]{nail_prompt()}}, \code{\link[=nail_response]{nail_response()}}
 }

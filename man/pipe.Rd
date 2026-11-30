@@ -17,4 +17,10 @@ The result of calling \code{rhs(lhs)}.
 \description{
 See \code{magrittr::\link[magrittr:pipe]{\%>\%}} for details.
 }
+\examples{
+data(iris)
+iris_means <- iris \%>\%
+  aggregate(. ~ Species, data = ., FUN = mean)
+iris_means
+}
 \keyword{internal}

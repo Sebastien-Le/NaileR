@@ -212,25 +212,76 @@
 
   if (identical(prompt_style, "compact")) {
     return(paste(
-      "Using only the texts shown for this group, characterize its discourse.",
+      "Ground your characterization in the texts shown for this group and make its support traceable to recurring themes or texts.",
       "Identify the main recurring themes, assess whether a common interpretive",
-      "frame is present, and report meaningful internal diversity or tensions."
+      "frame is present, and report meaningful internal diversity or tensions.",
+      "When several texts or themes support the same pattern, you may offer a higher-level contextual interpretation and label it as an interpretation rather than a literal statement by respondents."
     ))
   }
 
   paste(
-    "Using only the texts shown for this group, characterize its discourse.",
+    "Ground your characterization in the texts shown for this group and make its support traceable to recurring themes or texts.",
     "Identify the core textual profile and the dominant recurring themes.",
     "Assess whether a common interpretive frame structures the responses.",
     "Distinguish a shared frame with variations from the coexistence of several",
     "different frames, and report meaningful internal diversity or tensions.",
-    "Stay close to the texts and do not infer hidden motives, personality traits,",
+    "When several texts or themes support the same pattern, you may offer a higher-level contextual interpretation and label it as an interpretation rather than a literal statement by respondents.",
+    "Do not infer hidden motives, personality traits, moral qualities,",
     "or attitudes that are not expressed in the corpus."
   )
 }
 
 
-.textual_canonical_conclusion <- function() {
+.textual_canonical_conclusion <- function(isolate.groups = TRUE,
+                                          n_groups = NULL) {
+  if (!isTRUE(isolate.groups)) {
+    if (identical(as.integer(n_groups), 1L)) {
+      return(paste(
+        "# Required output",
+        "",
+        "Your answer must contain exactly these fields and nothing else:",
+        "",
+        "Comparative textual synthesis:",
+        "[One concise statement describing the textual configuration within the single displayed group.]",
+        "",
+        "Common themes:",
+        "[1 to 5 recurring themes within the group, separated by semicolons. If unclear, write: unclear.]",
+        "",
+        "Group differences:",
+        "[Write: not applicable: one group only. Do not invent intergroup differences.]",
+        "",
+        "Internal tensions and limits:",
+        "[Describe internal diversity, tensions, weak documentation, or limits of the selected corpus.]",
+        "",
+        "Referenced text IDs:",
+        "[Supplied text IDs separated by semicolons. Use only IDs shown in the data.]",
+        sep = "\n"
+      ))
+    }
+
+    return(paste(
+      "# Required output",
+      "",
+      "Your answer must contain exactly these fields and nothing else:",
+      "",
+      "Comparative textual synthesis:",
+      "[One concise statement describing the overall configuration across groups.]",
+      "",
+      "Common themes:",
+      "[1 to 5 short themes shared across several groups, separated by semicolons. If unclear, write: unclear.]",
+      "",
+      "Group differences:",
+      "[Describe the most informative contrasts between groups, preserving their exact identifiers.]",
+      "",
+      "Internal tensions and limits:",
+      "[Describe tensions, heterogeneity, weak documentation, or limits of the selected corpus.]",
+      "",
+      "Referenced text IDs:",
+      "[Supplied text IDs separated by semicolons. Use only IDs shown in the data.]",
+      sep = "\n"
+    ))
+  }
+
   paste(
     "# Required output",
     "",
@@ -243,7 +294,7 @@
     "[1 to 5 short themes separated by semicolons.]",
     "",
     "Within-group coherence:",
-    "[Choose exactly one: strong / moderate / mixed / weak]",
+    "[Describe the common patterns, internal diversity and possible tensions within the group. Do not force a single interpretation.]",
     "",
     "Internal diversity:",
     "[One concise statement describing meaningful variations, tensions, minority positions, or the absence of clear internal diversity.]",
@@ -258,8 +309,183 @@
 }
 
 
-.textual_semantic_guide <- function(prompt_style = c("detailed", "compact"),
-                                    text_role = c("responses", "comments", "verbatims")) {
+.textual_joint_default_request <- function(
+    prompt_style = c("detailed", "compact"),
+    n_groups = NULL) {
+  prompt_style <- match.arg(prompt_style)
+
+  if (identical(as.integer(n_groups), 1L)) {
+    if (identical(prompt_style, "compact")) {
+      return(paste(
+        "Using only the raw texts shown for this group, describe its textual configuration and the most informative recurring themes.",
+        "Preserve the group identifier, distinguish observations from interpretations, and mention important internal tensions or limits.",
+        sep = "\n"
+      ))
+    }
+
+    return(paste(
+      "Using only the raw texts shown for this group, produce an interpretation of its textual configuration.",
+      "Identify recurring themes, internal diversity, tensions, and limits of the selected corpus.",
+      "Preserve the group identifier and distinguish what respondents literally express from higher-level interpretations.",
+      "Do not infer hidden motives, personality traits, moral qualities, or causal effects.",
+      sep = "\n"
+    ))
+  }
+
+  if (identical(prompt_style, "compact")) {
+    return(paste(
+      "Using only the raw texts shown for all groups, describe the common themes and the most informative differences between the groups.",
+      "Preserve each group identifier, distinguish observations from interpretations, and mention important tensions or limits.",
+      sep = "\n"
+    ))
+  }
+
+  paste(
+    "Using only the raw texts shown for all groups, produce a comparative interpretation.",
+    "Identify themes shared across groups and the most informative differences between their textual configurations.",
+    "Preserve each group identifier and distinguish what respondents literally express from higher-level interpretations.",
+    "Report tensions, heterogeneity, weak documentation, and limits of the selected corpus when relevant.",
+    "Do not infer hidden motives, personality traits, moral qualities, or causal effects.",
+    sep = "\n"
+  )
+}
+
+
+.validate_textual_default_blocks <- function(default_blocks) {
+  allowed <- c("reading", "interpretation", "local_task")
+
+  if (!is.character(default_blocks) || anyNA(default_blocks)) {
+    stop(
+      "`default_blocks` must be a character vector without NA values.",
+      call. = FALSE
+    )
+  }
+
+  unknown <- setdiff(default_blocks, allowed)
+  if (length(unknown) > 0L) {
+    stop(
+      paste0(
+        "Unknown TEXTUAL default block(s): ",
+        paste(sprintf('"%s"', unknown), collapse = ", "),
+        ". Allowed blocks are: ",
+        paste(allowed, collapse = ", "),
+        "."
+      ),
+      call. = FALSE
+    )
+  }
+
+  if (anyDuplicated(default_blocks)) {
+    stop(
+      "`default_blocks` must not contain duplicate block names.",
+      call. = FALSE
+    )
+  }
+
+  default_blocks
+}
+
+.validate_textual_prompt_overrides <- function(prompt_overrides,
+                                               default_blocks) {
+  if (is.null(prompt_overrides)) {
+    return(NULL)
+  }
+
+  if (!is.list(prompt_overrides) || length(prompt_overrides) == 0L) {
+    stop(
+      "`prompt_overrides` must be NULL or a non-empty named list.",
+      call. = FALSE
+    )
+  }
+
+  block_names <- names(prompt_overrides)
+  if (is.null(block_names) ||
+      length(block_names) != length(prompt_overrides) ||
+      anyNA(block_names) ||
+      any(!nzchar(trimws(block_names)))) {
+    stop(
+      "`prompt_overrides` must be a named list with non-empty names.",
+      call. = FALSE
+    )
+  }
+
+  if (anyDuplicated(block_names)) {
+    stop(
+      "`prompt_overrides` must not contain duplicated block names.",
+      call. = FALSE
+    )
+  }
+
+  replaceable <- c("reading", "interpretation")
+  protected <- c(
+    "context", "question", "local_task", "joint_task", "evidence", "output"
+  )
+  unknown <- setdiff(block_names, c(replaceable, protected))
+  if (length(unknown) > 0L) {
+    stop(
+      paste0(
+        "Unknown `prompt_overrides` block(s): ",
+        paste(sprintf('"%s"', unknown), collapse = ", "),
+        ". Allowed replaceable blocks are: ",
+        paste(replaceable, collapse = ", "),
+        "."
+      ),
+      call. = FALSE
+    )
+  }
+
+  protected_requested <- intersect(block_names, protected)
+  if (length(protected_requested) > 0L) {
+    stop(
+      paste0(
+        "Protected TEXTUAL prompt block(s) cannot be overridden: ",
+        paste(sprintf('"%s"', protected_requested), collapse = ", "),
+        ". Use `introduction`, `request`, or `conclusion` for the corresponding public blocks."
+      ),
+      call. = FALSE
+    )
+  }
+
+  invalid <- vapply(
+    prompt_overrides,
+    function(value) {
+      !is.character(value) ||
+        length(value) != 1L ||
+        is.na(value) ||
+        !nzchar(trimws(value))
+    },
+    logical(1)
+  )
+  if (any(invalid)) {
+    stop(
+      paste0(
+        "Each `prompt_overrides` block must be one non-empty, non-NA character string; invalid block(s): ",
+        paste(sprintf('"%s"', block_names[invalid]), collapse = ", "),
+        "."
+      ),
+      call. = FALSE
+    )
+  }
+
+  disabled <- setdiff(block_names, default_blocks)
+  if (length(disabled) > 0L) {
+    stop(
+      paste0(
+        "Cannot override disabled TEXTUAL prompt block(s): ",
+        paste(sprintf('"%s"', disabled), collapse = ", "),
+        ". Include the block in `default_blocks` first."
+      ),
+      call. = FALSE
+    )
+  }
+
+  prompt_overrides
+}
+
+
+.build_textual_guide_blocks <- function(
+    prompt_style = c("detailed", "compact"),
+    text_role = c("responses", "comments", "verbatims")) {
   prompt_style <- match.arg(prompt_style)
   text_role <- match.arg(text_role)
   unit <- .text_unit_word(text_role, plural = TRUE)
@@ -270,47 +496,88 @@
     "Do not assume that a statistical or observed group necessarily has a homogeneous discourse.",
     "Base the interpretation on recurring patterns across several texts.",
     "A shared discourse may consist of a common interpretive frame even when positions vary within that frame.",
+    "When several texts or themes support the same pattern, you may offer a higher-level contextual interpretation.",
+    "Distinguish that interpretation from what respondents literally expressed, and do not present it as a direct quotation or empirical fact stated by them.",
     "Do not treat the absence of a theme as evidence that the group rejects or ignores it.",
     "Do not infer hidden motives, personality traits, or moral qualities.",
     "Representative and tension texts must be referenced only by supplied text IDs."
   )
 
   if (identical(prompt_style, "compact")) {
-    core <- core[c(1, 2, 3, 4, 8)]
+    reading <- core[c(1, 2, 3, 8)]
+    interpretation <- core[4]
+  } else {
+    reading <- core[c(1, 2, 3, 8, 10)]
+    interpretation <- core[c(4, 5, 6, 7, 9)]
   }
 
-  paste(core, collapse = "\n")
+  list(
+    reading = paste(reading, collapse = "\n"),
+    interpretation = paste(interpretation, collapse = "\n")
+  )
+}
+
+#' Inspect default TEXTUAL prompt instructions
+#'
+#' Return the exact default `reading` and `interpretation` instructions used by
+#' [nail_textual()]. The function uses the same internal constructor as the
+#' TEXTUAL prompt builders and does not build a complete prompt or call an LLM.
+#'
+#' @param prompt_style Either `"detailed"` (default) or `"compact"`.
+#' @param text_role Either `"responses"` (default), `"comments"`, or
+#'   `"verbatims"`.
+#' @return A named list containing the default `reading` and `interpretation`
+#'   instruction blocks.
+#' @examples
+#' textual_defaults <- nail_textual_default_blocks(
+#'   prompt_style = "compact",
+#'   text_role = "comments"
+#' )
+#' names(textual_defaults)
+#' cat(substr(textual_defaults$reading, 1, 300), "\n")
+#' @export
+nail_textual_default_blocks <- function(
+    prompt_style = c("detailed", "compact"),
+    text_role = c("responses", "comments", "verbatims")) {
+  prompt_style <- match.arg(prompt_style)
+  text_role <- match.arg(text_role)
+
+  .build_textual_guide_blocks(
+    prompt_style = prompt_style,
+    text_role = text_role
+  )
+}
+
+
+.textual_semantic_guide <- function(prompt_style = c("detailed", "compact"),
+                                    text_role = c("responses", "comments", "verbatims")) {
+  blocks <- .build_textual_guide_blocks(
+    prompt_style = prompt_style,
+    text_role = text_role
+  )
+
+  paste(
+    blocks$reading,
+    blocks$interpretation,
+    sep = "\n"
+  )
 }
 
 
 .textual_group_data_block <- function(textual_evidence,
                                       interpretation_input,
-                                      group_name) {
-  evidence_group <- textual_evidence$groups[[group_name]]
+                                      group_name,
+                                      text_role = c("responses", "comments", "verbatims")) {
+  text_role <- match.arg(text_role)
   input_group <- interpretation_input$groups[[group_name]]
-  m <- evidence_group$metrics
   im <- input_group$metrics
 
-  coverage_pct <- if (is.na(im$interpretation_coverage)) {
-    "NA"
-  } else {
-    sprintf("%.1f%%", 100 * im$interpretation_coverage)
-  }
-
-  response_pct <- if (is.na(m$response_rate)) {
-    "NA"
-  } else {
-    sprintf("%.1f%%", 100 * m$response_rate)
-  }
-
-  corpus_info <- paste(
-    paste0("- Individuals/observations in group: ", m$n_group_rows),
-    paste0("- Non-empty textual responses: ", m$n_texts),
-    paste0("- Response coverage: ", response_pct),
-    paste0("- Distinct textual responses: ", m$n_unique_texts),
-    paste0("- Texts shown for this interpretation: ", im$n_shown_texts,
-           " of ", im$n_available_texts, " (", coverage_pct, ")"),
-    sep = "\n"
+  corpus_info <- paste0(
+    "Number of ",
+    .text_unit_word(text_role, plural = TRUE),
+    " provided: ",
+    im$n_shown_texts,
+    "."
   )
 
   text_lines <- if (nrow(input_group$selected_texts) == 0L) {
@@ -335,58 +602,273 @@
 }
 
 
+.textual_joint_data_block <- function(textual_evidence,
+                                      interpretation_input,
+                                      text_role = c("responses", "comments", "verbatims")) {
+  text_role <- match.arg(text_role)
+  group_names <- names(textual_evidence$groups)
+  blocks <- vapply(
+    group_names,
+    function(group_name) {
+      .textual_group_data_block(
+        textual_evidence = textual_evidence,
+        interpretation_input = interpretation_input,
+        group_name = group_name,
+        text_role = text_role
+      )
+    },
+    character(1)
+  )
+
+  paste(
+    "## Groups and selected textual evidence",
+    paste(blocks, collapse = "\n\n---\n\n"),
+    sep = "\n\n"
+  )
+}
+
+
+.render_textual_prompt_blocks <- function(blocks) {
+  sections <- list(
+    c("# Introduction", blocks$context),
+    if (!is.null(blocks$reading)) {
+      c("## How to Read the Textual Evidence", blocks$reading)
+    },
+    c("# Overall Analytical Request", blocks$question),
+    if (!is.null(blocks$interpretation)) {
+      c("## Interpretation Rules", blocks$interpretation)
+    },
+    if (!is.null(blocks$local_task)) {
+      c("# Local Task", blocks$local_task)
+    },
+    if (!is.null(blocks$joint_task)) {
+      c("# Comparative Task", blocks$joint_task)
+    },
+    c("# Data", blocks$evidence),
+    blocks$output
+  )
+
+  sections <- Filter(
+    function(section) !is.null(section) && length(section) > 0L,
+    sections
+  )
+
+  normalize_blank_lines(
+    paste(
+      vapply(
+        sections,
+        function(section) paste(section, collapse = "\n\n"),
+        character(1)
+      ),
+      collapse = "\n\n---\n\n"
+    )
+  )
+}
+
+
+.build_joint_textual_prompt_bundle <- function(
+    textual_evidence,
+    interpretation_input,
+    introduction,
+    request,
+    conclusion,
+    prompt_style,
+    text_role,
+    default_blocks,
+    prompt_overrides = NULL,
+    n_groups = NULL) {
+  default_blocks <- .validate_textual_default_blocks(default_blocks)
+  guide_blocks <- .build_textual_guide_blocks(
+    prompt_style = prompt_style,
+    text_role = text_role
+  )
+  if (!is.null(prompt_overrides)) {
+    guide_blocks[names(prompt_overrides)] <- prompt_overrides
+  }
+
+  group_names <- names(textual_evidence$groups)
+  shown_ids <- unique(unlist(
+    lapply(
+      interpretation_input$groups,
+      function(group) group$selected_text_ids
+    ),
+    use.names = FALSE
+  ))
+
+  joint_task <- if (identical(as.integer(n_groups), 1L)) {
+    paste(
+      "Interpret the single displayed group from the selected texts shown below.",
+      paste0("The group included in this pass is: \"", group_names[[1L]], "\"."),
+      "Preserve its identifier and do not claim intergroup differences or compare it with absent groups.",
+      "Identify recurring themes, internal contrasts, tensions, and limits in the textual configuration.",
+      "Every referenced text ID must belong to the selected texts shown below.",
+      sep = "\n"
+    )
+  } else {
+    paste(
+      "Interpret all groups jointly from the selected texts shown below.",
+      paste0("The groups included in this comparative pass are: ",
+             paste(sprintf('"%s"', group_names), collapse = ", "), "."),
+      "Compare only groups whose texts are displayed, preserve their identifiers, and do not turn this response into separate local profiles.",
+      "Identify common themes, contrasts, tensions, and meaningful differences in the textual configurations.",
+      "Every referenced text ID must belong to the selected texts shown below.",
+      sep = "\n"
+    )
+  }
+
+  blocks <- list(
+    context = introduction,
+    reading = if ("reading" %in% default_blocks) guide_blocks$reading else NULL,
+    question = request,
+    interpretation = if ("interpretation" %in% default_blocks) {
+      guide_blocks$interpretation
+    } else {
+      NULL
+    },
+    joint_task = if ("local_task" %in% default_blocks) joint_task else NULL,
+    evidence = .textual_joint_data_block(
+      textual_evidence = textual_evidence,
+      interpretation_input = interpretation_input,
+      text_role = text_role
+    ),
+    output = conclusion
+  )
+
+  list(
+    blocks = blocks,
+    prompt = .render_textual_prompt_blocks(blocks),
+    selected_text_ids = shown_ids
+  )
+}
+
+
+.build_textual_prompt_bundle <- function(
+    textual_evidence,
+    interpretation_input,
+    group_name,
+    introduction,
+    request,
+    conclusion,
+    prompt_style,
+    text_role,
+    default_blocks,
+    prompt_overrides = NULL) {
+  default_blocks <- .validate_textual_default_blocks(default_blocks)
+  guide_blocks <- .build_textual_guide_blocks(
+    prompt_style = prompt_style,
+    text_role = text_role
+  )
+  if (!is.null(prompt_overrides)) {
+    guide_blocks[names(prompt_overrides)] <- prompt_overrides
+  }
+
+  local_task <- if (identical(
+    interpretation_input$groups[[group_name]]$status,
+    "ready"
+  )) {
+    paste(
+      "Interpret only the group shown below.",
+      "Do not compare it with groups whose texts are not shown.",
+      "Address the overall analytical request while respecting the evidence rules."
+    )
+  } else {
+    paste(
+      "This group has no non-empty textual response.",
+      "Do not invent a textual profile for it."
+    )
+  }
+
+  blocks <- list(
+    context = introduction,
+    reading = if ("reading" %in% default_blocks) {
+      guide_blocks$reading
+    } else {
+      NULL
+    },
+    question = request,
+    interpretation = if ("interpretation" %in% default_blocks) {
+      guide_blocks$interpretation
+    } else {
+      NULL
+    },
+    local_task = if ("local_task" %in% default_blocks) {
+      local_task
+    } else {
+      NULL
+    },
+    evidence = .textual_group_data_block(
+      textual_evidence = textual_evidence,
+      interpretation_input = interpretation_input,
+      group_name = group_name,
+      text_role = text_role
+    ),
+    output = conclusion
+  )
+
+  list(
+    blocks = blocks,
+    prompt = .render_textual_prompt_blocks(blocks)
+  )
+}
+
+
+.build_local_textual_prompt_bundles <- function(textual_evidence,
+                                                interpretation_input,
+                                                introduction,
+                                                request,
+                                                conclusion,
+                                                prompt_style,
+                                                text_role,
+                                                default_blocks,
+                                                prompt_overrides = NULL) {
+  group_names <- names(textual_evidence$groups)
+  bundles <- stats::setNames(vector("list", length(group_names)), group_names)
+
+  for (g in group_names) {
+    bundles[[g]] <- .build_textual_prompt_bundle(
+      textual_evidence = textual_evidence,
+      interpretation_input = interpretation_input,
+      group_name = g,
+      introduction = introduction,
+      request = request,
+      conclusion = conclusion,
+      prompt_style = prompt_style,
+      text_role = text_role,
+      default_blocks = default_blocks,
+      prompt_overrides = prompt_overrides
+    )
+  }
+
+  bundles
+}
+
+
 .build_local_textual_prompts <- function(textual_evidence,
                                          interpretation_input,
                                          introduction,
                                          request,
                                          conclusion,
                                          prompt_style,
-                                         text_role) {
-  group_names <- names(textual_evidence$groups)
-  prompts <- stats::setNames(vector("list", length(group_names)), group_names)
-  guide <- .textual_semantic_guide(
+                                         text_role,
+                                         default_blocks = c(
+                                           "reading",
+                                           "interpretation",
+                                           "local_task"
+                                         ),
+                                         prompt_overrides = NULL) {
+  bundles <- .build_local_textual_prompt_bundles(
+    textual_evidence = textual_evidence,
+    interpretation_input = interpretation_input,
+    introduction = introduction,
+    request = request,
+    conclusion = conclusion,
     prompt_style = prompt_style,
-    text_role = text_role
+    text_role = text_role,
+    default_blocks = default_blocks,
+    prompt_overrides = prompt_overrides
   )
 
-  for (g in group_names) {
-    local_task <- if (identical(
-      interpretation_input$groups[[g]]$status,
-      "ready"
-    )) {
-      paste(
-        "Interpret only the group shown below.",
-        "Do not compare it with groups whose texts are not shown.",
-        "Address the overall analytical request while respecting the evidence rules."
-      )
-    } else {
-      paste(
-        "This group has no non-empty textual response.",
-        "Do not invent a textual profile for it."
-      )
-    }
-
-    prompts[[g]] <- normalize_blank_lines(paste0(
-      "# Introduction\n\n",
-      introduction,
-      "\n\n---\n\n## How to Read the Textual Evidence\n\n",
-      guide,
-      "\n\n# Overall Analytical Request\n\n",
-      request,
-      "\n\n# Local Task\n\n",
-      local_task,
-      "\n\n# Data\n\n",
-      .textual_group_data_block(
-        textual_evidence = textual_evidence,
-        interpretation_input = interpretation_input,
-        group_name = g
-      ),
-      "\n\n",
-      conclusion
-    ))
-  }
-
-  prompts
+  lapply(bundles, function(bundle) bundle$prompt)
 }
 
 
@@ -454,7 +936,8 @@
     return(NA_character_)
   }
 
-  x <- tolower(trimws(x))
+  original <- trimws(x)
+  x <- tolower(original)
 
   for (level in c("strong", "moderate", "mixed", "weak")) {
     if (startsWith(x, level)) {
@@ -462,7 +945,7 @@
     }
   }
 
-  NA_character_
+  original
 }
 
 
@@ -557,6 +1040,85 @@
     internal_diversity = internal_diversity,
     representative_text_ids = representative_text_ids,
     tension_text_ids = tension_text_ids,
+    parse_issues = unique(issues)
+  )
+}
+
+
+.parse_joint_textual_response <- function(text, allowed_text_ids) {
+  text <- paste(text, collapse = "\n")
+  text <- gsub("\r\n", "\n", text, fixed = TRUE)
+  text <- gsub("\r", "\n", text, fixed = TRUE)
+
+  fields <- c(
+    "Comparative textual synthesis",
+    "Common themes",
+    "Group differences",
+    "Internal tensions and limits",
+    "Referenced text IDs"
+  )
+
+  get_block <- function(field) {
+    index <- match(field, fields)
+    next_fields <- if (index < length(fields)) {
+      fields[(index + 1L):length(fields)]
+    } else {
+      NULL
+    }
+
+    .extract_field_block_textual(
+      text,
+      field,
+      next_fields = next_fields
+    )
+  }
+
+  comparative_textual_synthesis <- .clean_field_textual(
+    get_block("Comparative textual synthesis")
+  )
+  common_themes <- .split_field_textual(
+    get_block("Common themes"),
+    none_words = "unclear"
+  )
+  group_differences <- .clean_field_textual(
+    get_block("Group differences")
+  )
+  internal_tensions_and_limits <- .clean_field_textual(
+    get_block("Internal tensions and limits")
+  )
+  referenced_text_ids <- .split_text_ids_textual(
+    get_block("Referenced text IDs")
+  )
+
+  issues <- character(0)
+  if (is.na(comparative_textual_synthesis)) {
+    issues <- c(issues, "missing_comparative_textual_synthesis")
+  }
+  if (length(common_themes) == 0L) {
+    issues <- c(issues, "missing_common_themes")
+  }
+  if (is.na(group_differences)) {
+    issues <- c(issues, "missing_group_differences")
+  }
+  if (is.na(internal_tensions_and_limits)) {
+    issues <- c(issues, "missing_internal_tensions_and_limits")
+  }
+  if (length(referenced_text_ids) == 0L) {
+    issues <- c(issues, "missing_referenced_text_ids")
+  }
+
+  unknown_ids <- setdiff(referenced_text_ids, allowed_text_ids)
+  if (length(unknown_ids) > 0L) {
+    issues <- c(issues, "unknown_referenced_text_ids")
+  }
+
+  list(
+    status = if (length(issues) == 0L) "available" else "parse_failed",
+    comparative_textual_synthesis = comparative_textual_synthesis,
+    common_themes = common_themes,
+    group_differences = group_differences,
+    internal_tensions_and_limits = internal_tensions_and_limits,
+    referenced_text_ids = referenced_text_ids,
     parse_issues = unique(issues)
   )
 }
@@ -672,6 +1234,95 @@
 }
 
 
+.empty_joint_textual_profile <- function(status,
+                                         prompt,
+                                         selected_text_ids,
+                                         response = NULL,
+                                         backend_result = NULL,
+                                         parse_issues = character(0)) {
+  list(
+    status = status,
+    comparative_textual_synthesis = NA_character_,
+    common_themes = character(0),
+    group_differences = NA_character_,
+    internal_tensions_and_limits = NA_character_,
+    referenced_text_ids = character(0),
+    parse_issues = parse_issues,
+    selected_text_ids = selected_text_ids,
+    prompt = prompt,
+    response = response,
+    backend_result = backend_result
+  )
+}
+
+
+.build_joint_textual_profile <- function(result,
+                                         prompt,
+                                         interpretation_input,
+                                         generated) {
+  selected_text_ids <- unique(unlist(
+    lapply(
+      interpretation_input$groups,
+      function(group) group$selected_text_ids
+    ),
+    use.names = FALSE
+  ))
+  response <- .extract_textual_backend_response(result)
+
+  if (!isTRUE(generated)) {
+    profile <- .empty_joint_textual_profile(
+      status = "prompt_ready",
+      prompt = prompt,
+      selected_text_ids = selected_text_ids
+    )
+  } else if (is.null(response)) {
+    profile <- .empty_joint_textual_profile(
+      status = "generation_missing",
+      prompt = prompt,
+      selected_text_ids = selected_text_ids,
+      backend_result = result,
+      parse_issues = "missing_backend_response"
+    )
+  } else {
+    parsed <- .parse_joint_textual_response(
+      response,
+      allowed_text_ids = selected_text_ids
+    )
+    profile <- c(
+      parsed,
+      list(
+        selected_text_ids = selected_text_ids,
+        prompt = prompt,
+        response = response,
+        backend_result = result
+      )
+    )
+  }
+
+  out <- list(
+    scope = "joint",
+    groups = list(),
+    joint = profile,
+    group_names = names(interpretation_input$groups),
+    settings = list(
+      architecture = "joint",
+      global_synthesis_performed = TRUE
+    ),
+    metadata = list(
+      schema = "NaileR::textual_profiles",
+      schema_version = "0.2.0",
+      scope = "joint",
+      n_groups = as.integer(length(interpretation_input$groups)),
+      n_available = as.integer(identical(profile$status, "available")),
+      n_parse_failed = as.integer(identical(profile$status, "parse_failed"))
+    )
+  )
+
+  class(out) <- c("nail_textual_profiles", "list")
+  out
+}
+
+
 .textual_no_results_data_frame <- function(model, prompt, group_name) {
   data.frame(
     model = model,
@@ -755,6 +1406,7 @@
 .attach_nail_textual_artifacts <- function(result,
                                            textual_evidence,
                                            interpretation_input,
+                                           prompt_blocks,
                                            local_prompts,
                                            textual_profiles,
                                            textual_settings,
@@ -762,6 +1414,7 @@
                                            llm_io) {
   attr(result, "textual_evidence") <- textual_evidence
   attr(result, "interpretation_input") <- interpretation_input
+  attr(result, "textual_prompt_blocks") <- prompt_blocks
   attr(result, "local_prompts") <- local_prompts
   attr(result, "textual_profiles") <- textual_profiles
   attr(result, "textual_settings") <- textual_settings

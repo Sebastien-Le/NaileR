@@ -519,37 +519,17 @@ build_guide_catdes <- function(interpretation_mode = c("standard", "latent"),
 # build_request_catdes
 # ---------------------------------------------------------------------------
 build_request_catdes <- function(interpretation_mode = c("standard", "latent"),
-                                 isolate_groups = FALSE,
-                                 prompt_style   = c("detailed", "compact")) {
-
+                                 isolate_groups = FALSE) {
   interpretation_mode <- match.arg(interpretation_mode)
-  prompt_style        <- match.arg(prompt_style)
-  plural              <- !isolate_groups
+  plural <- !isolate_groups
 
   if (interpretation_mode == "standard") {
-    if (prompt_style == "compact") {
-      if (plural) {
-        return(paste(
-          "Describe what characterizes each category and what distinguishes it from the others.",
-          "For each category, identify the most distinctive results, distinguish strong evidence from more secondary evidence, and say whether the main differences seem expected, unexpected, or mixed.",
-          "Do not rename the categories.",
-          sep = "\n"
-        ))
-      } else {
-        return(paste(
-          "Describe what characterizes this category.",
-          "Identify the most distinctive results, distinguish strong evidence from more secondary evidence, and say whether the main characteristics seem expected, unexpected, or mixed.",
-          "Do not rename the category.",
-          sep = "\n"
-        ))
-      }
-    }
-    # detailed
     if (plural) {
       return(paste(
         "Based on the results, describe what characterizes each category and what distinguishes it from the others.",
         "Use the results to clarify the meaning of each category, not to rename it.",
-        "For each category, identify the most distinctive characteristics, distinguish the strongest results from the more secondary ones, and comment on whether the main differences seem expected, unexpected, or mixed given the apparent meaning of the categories.",
+        "For each category, identify its main coherent characteristics and distinguish the central interpretive pattern from more secondary displayed characteristics, and comment on whether the main differences seem expected, unexpected, or mixed given the apparent meaning of the categories.",
+        "You may synthesize several displayed characteristics into a higher-level interpretation when the connection is reasonable and traceable; do not present that synthesis as a new statistical fact.",
         "If some categories are more clearly defined than others, say so explicitly.",
         sep = "\n"
       ))
@@ -557,46 +537,28 @@ build_request_catdes <- function(interpretation_mode = c("standard", "latent"),
       return(paste(
         "Based on the results, describe what characterizes this category.",
         "Use the results to clarify the meaning of this category, not to rename it.",
-        "Identify its most distinctive characteristics, distinguish the strongest results from the more secondary ones, and comment on whether its main characteristics seem expected, unexpected, or mixed given the apparent meaning of the category.",
+        "Identify its main coherent characteristics and distinguish the central interpretive pattern from more secondary displayed characteristics, and comment on whether its main characteristics seem expected, unexpected, or mixed given the apparent meaning of the category.",
+        "You may synthesize several displayed characteristics into a higher-level interpretation when the connection is reasonable and traceable; do not present that synthesis as a new statistical fact.",
         "If the evidence is weak, ambiguous, or only moderately distinctive, say so explicitly.",
         sep = "\n"
       ))
     }
   }
 
-  # latent
-  if (prompt_style == "compact") {
-    if (plural) {
-      return(paste(
-        "Describe what characterizes each group and what distinguishes it from the others.",
-        "For each group, identify the most distinctive results, distinguish strong evidence from more secondary evidence, and say whether some groups are clearer or more ambiguous than others.",
-        "Then propose a meaningful name for each group.",
-        sep = "\n"
-      ))
-    } else {
-      return(paste(
-        "Describe what characterizes this group based only on the results shown here.",
-        "Do not treat the group label as its interpretation.",
-        "Identify the most distinctive results, distinguish strong evidence from more secondary evidence, and say whether the group seems clearly defined or somewhat ambiguous.",
-        "Then infer a meaningful name for this group from the results.",
-        sep = "\n"
-      ))
-    }
-  }
-  # latent / detailed
+  # latent: one approved default request
   if (plural) {
     paste(
       "Based on the results, describe what characterizes each group and what sets it apart from the other groups.",
-      "For each group, identify the most distinctive characteristics, distinguish the strongest results from the more secondary ones, and comment on whether some groups seem more clearly defined or more ambiguous than others.",
-      "Then, based on these characteristics, propose a meaningful name for each group.",
+      "For each group, identify its main coherent characteristics and distinguish the central interpretive pattern from more secondary displayed characteristics, and comment on whether some groups seem more clearly defined or more ambiguous than others.",
+      "If a group's profile is sufficiently coherent and informative, propose a meaningful name for it; otherwise, retain its original identifier and explain why no additional name is warranted.",
       sep = "\n"
     )
   } else {
     paste(
       "Based on the results shown here, describe what characterizes this group and what makes it distinctive.",
       "Do not treat the group label as the interpretation of the group.",
-      "Identify its most distinctive characteristics, distinguish the strongest results from the more secondary ones, and comment on whether the group appears clearly defined or somewhat ambiguous.",
-      "Then, based on these characteristics, propose a meaningful name for this group.",
+      "Identify its main coherent characteristics and distinguish the central interpretive pattern from more secondary displayed characteristics, and comment on whether the group appears clearly defined or somewhat ambiguous.",
+      "If this group's profile is sufficiently coherent and informative, propose a meaningful name; otherwise, retain its original identifier and explain why no additional name is warranted.",
       sep = "\n"
     )
   }
@@ -1475,95 +1437,399 @@ build_request_catdes <- function(interpretation_mode = c("standard", "latent"),
   out
 }
 
-.semantic_guide_nail_catdes <- function(interpretation_mode,
-                                         target_label) {
-  mode_rule <- if (identical(interpretation_mode, "standard")) {
-    paste(
-      paste0(
-        "These are observed categories of '", target_label,
-        "'. Preserve their original names."
-      ),
-      "Do not reinterpret the categories as latent profiles and do not rename them.",
-      "A category name is contextual information, not statistical evidence."
-    )
-  } else {
-    paste(
-      "These groups are constructed profiles or latent classes whose meaning must be inferred from the results.",
-      "Their current labels are identifiers, not interpretations; you may propose a meaningful name for each group."
-    )
-  }
-
+.catdes_approved_reading_nail_catdes <- function() {
   paste(
-    "R has already performed the statistical analysis.",
-    "Every line in the Data section is a plain-language factual statement mechanically derived from selected significant statistical markers.",
-    "MORE FREQUENT, LESS FREQUENT, HIGHER and LOWER must be read literally.",
-    "For binary qualitative variables, both significant sides of the binary contrast may be displayed together even when only one side entered the original sampling quota.",
-    "For multi-level qualitative variables, only selected modalities are displayed.",
-    "Facts listed under this group belong ONLY to this group.",
-    "Do not invent an unlisted statistical characteristic.",
-    "Your role is to combine convergent facts into a higher-level semantic interpretation, not to recalculate the statistics or paraphrase every line.",
-    mode_rule
+    "The results come from `FactoMineR::catdes()`. Each qualitative finding compares the frequency of a response modality within a group with its frequency in the full analyzed sample.",
+    "MORE FREQUENT indicates statistical overrepresentation; LESS FREQUENT indicates statistical underrepresentation. The full sample is the reference, not another group.",
+    "Overrepresentation does not necessarily imply a majority within the group. Interpret each direction together with the reported group and full-sample percentages.",
+    "Interpret each response modality according to its actual meaning, including negation and, when relevant, its position on an ordered scale. Do not infer the distribution of unreported modalities from a single displayed result.",
+    "Each quantitative finding compares a variable's mean within a group with its mean in the full analyzed sample. HIGHER and LOWER indicate that the group mean is statistically higher or lower, respectively.",
+    "Read each difference according to what the variable measures, its unit when known, and the meaning of high and low values. Do not assume that higher means better or lower means worse.",
+    "If the variable's meaning, scale, or unit is unclear, do not invent it. Do not compare means of unrelated variables as if they were measured on the same scale.",
+    "Base your analysis on the provided statistical evidence. Do not make assumptions about variables or modalities that are not shown.",
+    sep = "\n"
   )
 }
 
-.local_task_nail_catdes <- function(interpretation_mode) {
+.catdes_approved_interpretation_nail_catdes <- function(interpretation_mode) {
+  shared <- paste(
+    "Interpret each group by considering its statistical characteristics jointly, rather than describing variables one by one. Identify meaningful patterns and distinctive configurations, and develop a substantive synthesis that reveals what emerges from their combination.",
+    "Use the study context to connect characteristics conceptually, while grounding your interpretation in the provided evidence. Do not present these connections as statistically demonstrated relationships or causal mechanisms. Preserve important nuances and ambiguities, without forcing an artificial coherence.",
+    sep = "\n"
+  )
+
+  identity <- if (identical(interpretation_mode, "standard")) {
+    paste(
+      "Each group corresponds to an observed category defined by a specific variable and one of its response modalities. All group members share this modality.",
+      "Use the meaning of both the defining variable and its modality to guide the interpretation of the group's statistical characteristics. Explain how the displayed findings characterize this category, combining its known identity with the multidimensional profile emerging from the evidence.",
+      "Preserve the original category name. You may develop a higher-level interpretation, but do not replace the observed category with an invented identity.",
+      sep = "\n"
+    )
+  } else {
+    paste(
+      "In latent interpretation mode, each group label is an identifier; do not infer how the groups were formed from the label alone.",
+      "Use the supplied study context and data to determine whether the groups are constructed profiles, observed categories used as a latent-style exercise, or another analyst-defined partition. Interpret each group's combined statistical characteristics to identify what makes it distinctive.",
+      "When supported by the evidence, propose a concise, meaningful name that captures the group's overall profile. Keep the original identifier alongside the proposed name.",
+      "Do not force a label when the profile is too heterogeneous or insufficiently informative.",
+      sep = "\n"
+    )
+  }
+
+  paste(shared, identity, sep = "\n")
+}
+
+.catdes_approved_output_nail_catdes <- function() {
+  "Write a clear, substantive interpretation highlighting the central profile, its main supporting statistical characteristics, and important nuances or exceptions. Favor meaningful synthesis over repetitive numerical reporting."
+}
+
+.validate_catdes_prompt_overrides <- function(prompt_overrides) {
+  if (is.null(prompt_overrides)) {
+    return(NULL)
+  }
+  if (!is.list(prompt_overrides)) {
+    stop("prompt_overrides must be a named list.", call. = FALSE)
+  }
+  block_names <- names(prompt_overrides)
+  if (length(prompt_overrides) == 0L ||
+      is.null(block_names) ||
+      anyNA(block_names) ||
+      any(!nzchar(block_names))) {
+    stop("prompt_overrides must be a named list.", call. = FALSE)
+  }
+  if (anyDuplicated(block_names)) {
+    stop("prompt_overrides must not contain duplicated block names.", call. = FALSE)
+  }
+
+  allowed <- c("reading", "interpretation", "output")
+  unknown <- setdiff(block_names, allowed)
+  if (length(unknown) > 0L) {
+    stop(
+      paste0(
+        "Unknown prompt_overrides block(s): ",
+        paste(unknown, collapse = ", "),
+        ". Allowed blocks are: ",
+        paste(allowed, collapse = ", "),
+        "."
+      ),
+      call. = FALSE
+    )
+  }
+
+  invalid <- vapply(
+    prompt_overrides,
+    function(value) {
+      !is.character(value) ||
+        length(value) != 1L ||
+        is.na(value) ||
+        !nzchar(trimws(value))
+    },
+    logical(1)
+  )
+  if (any(invalid)) {
+    stop(
+      paste0(
+        "Each prompt_overrides block must be one non-empty, non-NA character string; invalid block(s): ",
+        paste(names(prompt_overrides)[invalid], collapse = ", "),
+        "."
+      ),
+      call. = FALSE
+    )
+  }
+
+  prompt_overrides
+}
+
+
+.validate_catdes_conclusion <- function(conclusion) {
+  if (is.null(conclusion)) {
+    return(NULL)
+  }
+
+  if (!is.character(conclusion) ||
+      length(conclusion) != 1L ||
+      is.na(conclusion) ||
+      !nzchar(trimws(conclusion))) {
+    stop(
+      "`conclusion` must be one non-empty, non-NA character string.",
+      call. = FALSE
+    )
+  }
+
+  conclusion
+}
+
+#' Return the approved default CATDES prompt blocks
+#'
+#' @param interpretation_mode Either "standard" for observed categories or
+#'   "latent" for interpreting groups whose substantive meaning may be inferred
+#'   from their statistical profile. In latent mode, group provenance must come
+#'   from the supplied context and data; it is not inferred from a label alone.
+#' @param isolate.groups Logical indicating local (TRUE) or joint (FALSE)
+#'   interpretation scope. The editable blocks are shared across scopes; the
+#'   protected task block is selected by nail_catdes().
+#' @return A named list with reading, interpretation, and output.
+#'   The texts are independent of statistical data and do not expose evidence.
+#' @examples
+#' catdes_defaults <- nail_catdes_default_blocks(
+#'   interpretation_mode = "latent",
+#'   isolate.groups = TRUE
+#' )
+#' names(catdes_defaults)
+#' cat(substr(catdes_defaults$interpretation, 1, 300), "\n")
+#' @export
+nail_catdes_default_blocks <- function(
+    interpretation_mode = c("standard", "latent"),
+    isolate.groups = TRUE) {
+  interpretation_mode <- match.arg(interpretation_mode)
+  assert_single_logical(isolate.groups, "isolate.groups")
+
+  list(
+    reading = .catdes_approved_reading_nail_catdes(),
+    interpretation = .catdes_approved_interpretation_nail_catdes(
+      interpretation_mode
+    ),
+    output = .catdes_approved_output_nail_catdes()
+  )
+}
+
+.catdes_prompt_blocks_with_overrides <- function(
+    interpretation_mode,
+    isolate_groups,
+    prompt_overrides) {
+  defaults <- nail_catdes_default_blocks(
+    interpretation_mode = interpretation_mode,
+    isolate.groups = isolate_groups
+  )
+  if (is.null(prompt_overrides) || length(prompt_overrides) == 0L) {
+    return(defaults)
+  }
+  defaults[names(prompt_overrides)] <- prompt_overrides
+  defaults
+}
+
+.catdes_dynamic_identity_nail_catdes <- function(interpretation_mode,
+                                                 target_label,
+                                                 group_name,
+                                                 joint = FALSE) {
   if (identical(interpretation_mode, "standard")) {
-    return(paste(
-      "Interpret ONLY the observed category shown below.",
-      "Combine its qualitative and quantitative facts to identify the strongest convergent semantic pattern.",
-      "Explain what characterizes this category without renaming it.",
-      "Do not infer characteristics that are not listed below and do not compare it with unseen categories."
+    if (isTRUE(joint)) {
+      return(paste0(
+        "The displayed observed categories are response modalities of the grouping variable '",
+        target_label,
+        "'. Preserve each category's original name."
+      ))
+    }
+    return(paste0(
+      "The observed category shown below is the response modality '",
+      group_name,
+      "' of the grouping variable '",
+      target_label,
+      "'. Preserve its original name."
     ))
   }
 
-  paste(
-    "Interpret ONLY the constructed group shown below.",
-    "Combine its facts to identify the strongest convergent semantic pattern.",
-    "Explain what this group seems to represent and propose one concise interpretive name.",
-    "Do not infer characteristics that are not listed below and do not compare it with unseen groups."
+  if (isTRUE(joint)) {
+    return(
+      "In latent interpretation mode, the displayed group identifiers are labels in the headings. Do not infer how the groups were formed from the labels alone; use the supplied study context and data. Keep each original identifier alongside any proposed interpretive name."
+    )
+  }
+
+  paste0(
+    "In latent interpretation mode, the group identifier shown below is '",
+    group_name,
+    "'. Do not infer how the group was formed from this label alone; use the supplied study context and data. Keep this original identifier alongside any proposed interpretive name."
   )
+}
+
+.local_task_nail_catdes <- function(interpretation_mode,
+                                    joint = FALSE,
+                                    target_label = "the target variable",
+                                    group_name = NULL,
+                                    evidence_status = NULL) {
+  task <- if (isTRUE(joint)) {
+    task <- "Interpret each displayed group, then provide an overall synthesis of meaningful similarities, contrasts, and configurations across groups. Do not present descriptive contrasts as statistically demonstrated pairwise differences."
+    if (length(evidence_status) > 0L &&
+        any(evidence_status != "ready")) {
+      no_evidence_groups <- names(evidence_status)[evidence_status != "ready"]
+      task <- paste(
+        task,
+        paste0(
+          "For the displayed group(s) without retained statistical evidence (",
+          paste(no_evidence_groups, collapse = ", "),
+          "), state that no evidence-based characterization is supported and do not invent a profile."
+        ),
+        sep = "\n"
+      )
+    }
+    task
+  } else {
+    task <- "Interpret only the selected group using its displayed statistical evidence. Do not describe groups whose profiles have not been provided."
+    if (length(evidence_status) == 1L &&
+        !identical(unname(evidence_status[[1L]]), "ready")) {
+      task <- paste(
+        task,
+        "No retained statistical evidence is available for this group under the current settings. State this limitation explicitly and do not invent a profile.",
+        sep = "\n"
+      )
+    }
+    task
+  }
+
+  identity <- .catdes_dynamic_identity_nail_catdes(
+    interpretation_mode = interpretation_mode,
+    target_label = target_label,
+    group_name = group_name,
+    joint = joint
+  )
+  paste(task, identity, sep = "\n")
+}
+.build_catdes_prompt_blocks_nail_catdes <- function(semantic_facing_evidence,
+                                                    introduction,
+                                                    request,
+                                                    interpretation_mode,
+                                                    target_label,
+                                                    isolate_groups = TRUE,
+                                                    prompt_overrides = NULL) {
+  group_names <- names(semantic_facing_evidence$groups)
+  defaults <- .catdes_prompt_blocks_with_overrides(
+    interpretation_mode = interpretation_mode,
+    isolate_groups = isolate_groups,
+    prompt_overrides = prompt_overrides
+  )
+
+  evidence_status <- stats::setNames(
+    vapply(
+      semantic_facing_evidence$groups,
+      function(group) group$status,
+      character(1)
+    ),
+    group_names
+  )
+
+  if (any(evidence_status != "ready") &&
+      is.null(prompt_overrides$output)) {
+    defaults$output <- paste(
+      defaults$output,
+      "For any displayed group without retained statistical evidence, state that no evidence-based characterization is supported under the current settings and do not invent one.",
+      sep = "\n\n"
+    )
+  }
+
+  if (!isTRUE(isolate_groups)) {
+    group_label <- .unit_label(interpretation_mode)
+    evidence <- vapply(group_names, function(group_name) {
+      paste0(
+        "## ", group_label, " \"", group_name, "\"\n\n",
+        semantic_facing_evidence$groups[[group_name]]$text
+      )
+    }, character(1))
+
+    return(list(
+      portfolio = list(
+        context = introduction,
+        reading = defaults$reading,
+        question = request,
+        interpretation = defaults$interpretation,
+        local_task = .local_task_nail_catdes(
+          interpretation_mode,
+          joint = TRUE,
+          target_label = target_label,
+          evidence_status = evidence_status
+        ),
+        evidence = paste(evidence, collapse = "\n\n---\n\n"),
+        output = defaults$output
+      )
+    ))
+  }
+
+  stats::setNames(lapply(group_names, function(group_name) {
+    group <- semantic_facing_evidence$groups[[group_name]]
+    list(
+      context = introduction,
+      reading = defaults$reading,
+      question = request,
+      interpretation = defaults$interpretation,
+      local_task = .local_task_nail_catdes(
+        interpretation_mode,
+        target_label = target_label,
+        group_name = group_name,
+        evidence_status = evidence_status[[group_name]]
+      ),
+      evidence = group$text,
+      output = defaults$output
+    )
+  }), group_names)
+}
+
+.render_catdes_prompt_blocks_nail_catdes <- function(blocks,
+                                                     group_label = NULL,
+                                                     group_name = NULL) {
+  data_block <- if (is.null(group_name)) {
+    blocks$evidence
+  } else {
+    paste0(
+      "## ", group_label, " \"", group_name, "\"\n\n",
+      blocks$evidence
+    )
+  }
+
+  parts <- c(
+    "# Introduction",
+    blocks$context,
+    "---",
+    "## How to Read the Statistical Evidence",
+    blocks$reading,
+    "# Overall Analytical Request",
+    blocks$question,
+    "## Interpretation Rules",
+    blocks$interpretation,
+    if (is.null(group_name)) "# Global Task" else "# Local Task",
+    blocks$local_task,
+    "# Data",
+    data_block
+  )
+
+  if (!is.null(blocks$output) && nzchar(trimws(blocks$output))) {
+    parts <- c(
+      parts,
+      "# Output",
+      blocks$output
+    )
+  }
+
+  normalize_blank_lines(paste(parts, collapse = "\n\n"))
 }
 
 .build_local_semantic_prompts_nail_catdes <- function(semantic_facing_evidence,
                                                        introduction,
                                                        request,
                                                        interpretation_mode,
-                                                       target_label) {
-  group_names <- names(semantic_facing_evidence$groups)
-  prompts <- stats::setNames(vector("list", length(group_names)), group_names)
-  group_label <- .unit_label(interpretation_mode)
+                                                       target_label,
+                                                       prompt_overrides = NULL) {
+  prompt_blocks <- .build_catdes_prompt_blocks_nail_catdes(
+    semantic_facing_evidence = semantic_facing_evidence,
+    introduction = introduction,
+    request = request,
+    interpretation_mode = interpretation_mode,
+    target_label = target_label,
+    isolate_groups = TRUE,
+    prompt_overrides = prompt_overrides
+  )
 
-  for (group_name in group_names) {
-    group <- semantic_facing_evidence$groups[[group_name]]
-    prompts[[group_name]] <- normalize_blank_lines(paste0(
-      "# Introduction\n\n", introduction,
-      "\n\n---\n\n## How to Read the Statistical Evidence\n\n",
-      .semantic_guide_nail_catdes(interpretation_mode, target_label),
-      "\n\n# Overall Analytical Request\n\n", request,
-      "\n\n# Local Task\n\n", .local_task_nail_catdes(interpretation_mode),
-      "\n\n# Data\n\n## ", group_label, " \"", group_name, "\"\n\n",
-      group$text
-    ))
-  }
+  prompts <- lapply(
+    names(prompt_blocks),
+    function(group_name) {
+      .render_catdes_prompt_blocks_nail_catdes(
+        blocks = prompt_blocks[[group_name]],
+        group_label = .unit_label(interpretation_mode),
+        group_name = group_name
+      )
+    }
+  )
+  names(prompts) <- names(prompt_blocks)
+  attr(prompts, "catdes_prompt_blocks") <- prompt_blocks
 
   prompts
-}
-
-.combine_local_prompt_preview_nail_catdes <- function(local_prompts,
-                                                       interpretation_mode) {
-  group_label <- .unit_label(interpretation_mode)
-  parts <- vapply(names(local_prompts), function(group_name) {
-    paste0(
-      "## Local prompt for ", group_label, " \"", group_name, "\"\n\n",
-      local_prompts[[group_name]]
-    )
-  }, character(1))
-
-  normalize_blank_lines(paste0(
-    "# Local-first semantic interpretation plan\n\n",
-    "Each group will be interpreted independently. No group receives statistical facts from another group.\n\n",
-    paste(parts, collapse = "\n\n---\n\n")
-  ))
 }
 
 .build_semantic_profiles_nail_catdes <- function(local_results,
@@ -1571,7 +1837,8 @@ build_request_catdes <- function(interpretation_mode = c("standard", "latent"),
                                                   semantic_facing_evidence,
                                                   interpretation_mode,
                                                   target_label,
-                                                  generated) {
+                                                  generated,
+                                                  architecture = "local") {
   group_names <- names(semantic_facing_evidence$groups)
   groups <- stats::setNames(vector("list", length(group_names)), group_names)
 
@@ -1588,6 +1855,8 @@ build_request_catdes <- function(interpretation_mode = c("standard", "latent"),
       group = group_name,
       status = if (!identical(evidence_group$status, "ready")) {
         evidence_group$status
+      } else if (identical(architecture, "joint") && isTRUE(generated)) {
+        "joint_response_not_stored"
       } else if (isTRUE(generated) && is.null(response)) {
         "generation_missing"
       } else if (isTRUE(generated)) {
@@ -1598,6 +1867,11 @@ build_request_catdes <- function(interpretation_mode = c("standard", "latent"),
       prompt = local_prompts[[group_name]],
       response = response,
       backend_result = result_group,
+      prompt_role = if (identical(architecture, "joint")) {
+        "local_audit_only"
+      } else {
+        "generation_prompt"
+      },
       selected_evidence_ids = evidence_group$selected_evidence_ids,
       n_selected_evidence = evidence_group$metrics$n_selected,
       n_displayed_evidence = evidence_group$metrics$n_displayed
@@ -1609,8 +1883,10 @@ build_request_catdes <- function(interpretation_mode = c("standard", "latent"),
     settings = list(
       interpretation_mode = interpretation_mode,
       target_label = target_label,
-      architecture = "local_first",
-      global_synthesis_performed = FALSE
+      architecture = architecture,
+      global_synthesis_performed = FALSE,
+      local_responses_generated = identical(architecture, "local") &&
+        isTRUE(generated)
     ),
     metadata = list(
       schema = "NaileR::catdes_semantic_profiles",
@@ -1626,34 +1902,6 @@ build_request_catdes <- function(interpretation_mode = c("standard", "latent"),
   class(out) <- c("nail_catdes_semantic_profiles", "list")
   out
 }
-
-.combine_local_results_nail_catdes <- function(local_results,
-                                                combined_prompt,
-                                                model,
-                                                interpretation_mode) {
-  group_label <- .unit_label(interpretation_mode)
-  responses <- vapply(names(local_results), function(group_name) {
-    result <- local_results[[group_name]]
-    response <- if (is.data.frame(result) &&
-                    "response" %in% names(result) &&
-                    nrow(result) > 0L) {
-      as.character(result$response[[1L]])
-    } else {
-      "No local semantic interpretation was generated."
-    }
-    paste0("## ", group_label, " \"", group_name, "\"\n\n", response)
-  }, character(1))
-
-  data.frame(
-    model = model,
-    created_at = Sys.time(),
-    response = paste(responses, collapse = "\n\n"),
-    done = TRUE,
-    prompt = combined_prompt,
-    stringsAsFactors = FALSE
-  )
-}
-
 
 # ---------------------------------------------------------------------------
 # Validation and compatibility artifacts
@@ -1678,10 +1926,8 @@ validate_catdes_inputs <- function(dataset = NULL,
                                    drop.negative = FALSE,
                                    proba = 0.05,
                                    generate = FALSE,
-                                   interpretation_mode = c("standard", "latent"),
-                                   prompt_style = c("detailed", "compact")) {
+                                   interpretation_mode = c("standard", "latent")) {
   match.arg(interpretation_mode)
-  match.arg(prompt_style)
 
   if (!is.null(x) && !is.null(dataset)) {
     stop("Provide only one of `x` and `dataset`.", call. = FALSE)
@@ -1726,107 +1972,187 @@ validate_catdes_inputs <- function(dataset = NULL,
   )
 }
 
+.catdes_backend_response_text <- function(x) {
+  if (is.data.frame(x) &&
+      "response" %in% names(x) &&
+      nrow(x) > 0L) {
+    return(paste(as.character(x$response), collapse = "\n"))
+  }
+
+  if (is.list(x) && !is.null(x$response)) {
+    return(paste(as.character(x$response), collapse = "\n"))
+  }
+
+  if (is.character(x)) {
+    return(paste(x, collapse = "\n"))
+  }
+
+  NULL
+}
+
+.catdes_llm_responses <- function(local_results,
+                                  interpretation_evidence) {
+  if (is.null(local_results) ||
+      length(local_results) == 0L) {
+    return(NULL)
+  }
+
+  ready_names <- names(interpretation_evidence$groups)[
+    vapply(
+      interpretation_evidence$groups,
+      function(group) identical(group$status, "ready"),
+      logical(1)
+    )
+  ]
+
+  if (length(ready_names) == 0L) {
+    return(NULL)
+  }
+
+  out <- lapply(
+    local_results[ready_names],
+    .catdes_backend_response_text
+  )
+  keep <- !vapply(out, is.null, logical(1))
+  out <- out[keep]
+
+  if (length(out) == 0L) {
+    return(NULL)
+  }
+
+  out
+}
+
 .attach_nail_catdes_artifacts <- function(result,
                                           normalized,
                                           interpretation_evidence,
                                           semantic_facing_evidence,
                                           local_prompts,
+                                          prompt_blocks,
                                           semantic_profiles,
-                                          catdes_settings) {
+                                          catdes_settings,
+                                          llm_io,
+                                          catdes_textual_enrichment = NULL) {
   attr(result, "statistical_profiles") <- normalized$statistical_profiles
   attr(result, "interpretation_evidence") <- interpretation_evidence
   attr(result, "semantic_facing_evidence") <- semantic_facing_evidence
   attr(result, "local_prompts") <- local_prompts
+  attr(result, "catdes_prompt_blocks") <- prompt_blocks
   attr(result, "semantic_profiles") <- semantic_profiles
   if (!is.null(normalized$catdes_result)) {
     attr(result, "catdes_result") <- normalized$catdes_result
   }
   attr(result, "catdes_settings") <- catdes_settings
+  attr(result, "llm_io") <- llm_io
+  if (!is.null(catdes_textual_enrichment)) {
+    attr(result, "catdes_textual_enrichment") <- catdes_textual_enrichment
+  }
   result
 }
 
 
-#' Interpret a categorical variable
+#' Describe and interpret groups
 #'
-#' Interpret the statistical characteristics of an observed categorical
-#' variable or of statistically constructed groups. Statistical markers are
-#' selected mechanically, translated by R into plain-language factual
-#' statements, and interpreted locally one group at a time before any future
-#' cross-group synthesis.
-#'
-#' @param dataset Historical raw-data input. A data frame containing the
-#'   grouping variable and at least one descriptor. Positional calls such as
-#'   `nail_catdes(dataset, num.var)` remain supported.
-#' @param num.var Column index of the grouping variable when `dataset` is used.
-#' @param x Advanced input. A direct `statistical_profiles` object, an object
-#'   carrying a `statistical_profiles` attribute, a raw [FactoMineR::catdes()]
-#'   result, or a historical `nail_catdes()` result carrying a `catdes_result`
-#'   attribute. Do not supply `x` together with `dataset`.
-#' @param introduction Study context included in the LLM prompt. A default is
-#'   generated when `NULL`.
-#' @param request Interpretation request. A default is generated from
-#'   `interpretation_mode`, `prompt_style`, and `isolate.groups` when `NULL`.
-#' @param model Model name used by the selected provider.
-#' @param provider LLM backend, either `"ollama"` or `"gemini"`.
-#' @param isolate.groups Logical. Local interpretation is always performed one
-#'   category/group at a time. If `TRUE`, return the local prompts/results as a
-#'   named list. If `FALSE`, preserve the historical outer return shape by
-#'   combining the independent local prompts/results into one preview/result.
-#'   No global comparative synthesis is performed at this stage.
-#' @param quali.sample,quanti.sample Numbers in `[0, 1]` controlling the
-#'   deterministic proportion of ranked qualitative or quantitative markers
-#'   shown to the LLM. Zero selects none; one selects every eligible marker;
-#'   intermediate values retain `ceiling(n * proportion)` top-ranked markers.
-#' @param drop.negative Logical. If `TRUE`, underrepresented qualitative
-#'   markers and lower quantitative markers are excluded only from the prompt
-#'   selection. They remain unchanged in `statistical_profiles`.
-#' @param proba Significance threshold used only when raw data or a raw
-#'   `catdes()` result must be prepared. A precomputed `statistical_profiles`
-#'   object is not re-filtered.
-#' @param row.w Optional row weights used only with the raw `dataset` path.
-#' @param interpretation_mode Either `"standard"` for explicit observed
-#'   categories whose names and meanings must be respected, or `"latent"` for
-#'   constructed groups whose common meaning may be inferred and named.
-#' @param prompt_style Either `"detailed"` or `"compact"`.
-#' @param generate Logical. If `FALSE`, return the prompt(s) without contacting
-#'   a backend. If `TRUE`, generate the historical backend return form.
-#' @param ... Provider-specific generation arguments passed to the selected
-#'   backend.
-#'
+#' Find out what makes each group distinctive. `nail_catdes()` first uses R to identify the variables and categories associated with each group. It then prepares those results for an optional written interpretation by a language model (LLM). The LLM does not calculate or change the statistics.
+#' @param dataset A data frame with one group variable and at least one variable describing the groups. Use this for the usual workflow; `NULL` when supplying `x`.
+#' @param num.var Column number of the group variable when using `dataset`.
+#' @param x Advanced alternative to `dataset`: already prepared `statistical_profiles`, an object carrying them, or a supported existing CATDES result. Do not supply `x` and `dataset` together.
+#' @param num.textual Optional column number of individual written comments in `dataset`. The column is excluded from CATDES and used for a second interpretation pass. Not available with prepared `x`.
+#' @param introduction Study context for the LLM: the population, the measurements and their meaning. A default is used when `NULL`; this text is not statistical evidence.
+#' @param request The question you want the LLM to answer. A default suited to the mode and group scope is used when `NULL`.
+#' @param conclusion Instructions for the final written answer, replacing the default `output` block. Cannot be combined with `prompt_overrides$output`.
+#' @param interpretation_mode `"standard"` (default): observed groups with known names; `"latent"`: groups constructed by a method such as clustering, whose meaning can be explored.
+#' @param isolate.groups `FALSE` (default): one prompt comparing all groups; `TRUE`: one separate prompt and interpretation per group.
+#' @param proba Significance threshold (default `0.05`) when preparing statistical profiles. Already prepared `statistical_profiles` are not filtered again.
+#' @param row.w Optional weights for individual rows, used with raw `dataset` only (`NULL` by default).
+#' @param quali.sample Proportion of eligible qualitative findings shown to the LLM, between `0` and `1` (`1` by default).
+#' @param quanti.sample Proportion of eligible quantitative findings shown to the LLM, between `0` and `1` (`1` by default).
+#' @param drop.negative If `TRUE`, do not show underrepresented categories or lower quantitative findings to the LLM; the complete statistical profile is unchanged. Default: `FALSE`.
+#' @param textual.sample Proportion of non-empty comments sampled within each group for textual enrichment, greater than `0` and at most `1` (`1` by default). No effect without `num.textual`.
+#' @param textual.seed Optional random seed for reproducible selection of comments (`NULL` by default). It does not change the caller’s global random-number state. No effect without `num.textual`.
+#' @param prompt_overrides Advanced named list replacing the whole `reading`, `interpretation` and/or `output` block. Unspecified blocks stay unchanged; replacement may remove scientific cautions.
+#' @param provider LLM provider, `"ollama"` (default) or `"gemini"`.
+#' @param model Model to use for generation. When omitted, the provider’s default is `"llama3"` for Ollama or `"gemini-2.5-flash"` for Gemini. A model specified explicitly is respected.
+#' @param generate `FALSE` (default): prepare prompts only; `TRUE`: request an interpretation from the LLM.
+#' @param ... Extra options for the chosen LLM provider. Unknown or incompatible options cause an error, even in preview mode. For textual enrichment, validated options apply to both passes.
 #' @details
-#' With raw data, [nail_catdes_prep()] performs the only `catdes()` computation
-#' and produces the canonical `statistical_profiles` object. With a prepared
-#' object, the statistical preparation is reused directly.
+#' ## What it does
 #'
-#' `quali.sample`, `quanti.sample`, and `drop.negative` affect only the
-#' deterministic subset shown to the LLM. They do not modify the complete
-#' `statistical_profiles` artifact.
+#' Start with a data frame containing a group variable and the variables used to describe the groups. Groups can already exist in your data (for example, species or customer segments), or they can have been built by another method (for example, MCA followed by clustering). `nail_catdes()` **describes existing groups; it does not create the groups**.
 #'
-#' Before generation, selected markers are projected into
-#' `semantic_facing_evidence`: quantitative markers are stated as higher/lower
-#' means, binary qualitative variables are shown as complete significant
-#' contrasts when allowed by `drop.negative`, and multi-level qualitative
-#' variables keep only the selected modalities. `p.value`, `v.test`, and stable
-#' evidence identifiers remain available for audit but are not exposed to the
-#' semantic prompt.
+#' With raw data, NaileR runs [FactoMineR::catdes()] once through [nail_catdes_prep()]. With a prepared profile, it reuses the stored statistical results. In both cases, the complete statistical evidence is kept separate from the smaller set of findings shown to the LLM.
 #'
-#' Every group is interpreted independently. This prevents statistical facts
-#' from one group being transferred to another during the first semantic pass.
-#' A future global synthesis can then work from the frozen local semantic
-#' profiles instead of from the original statistical tables.
+#' ## Observed groups or constructed groups?
 #'
-#' Every successful return carries `statistical_profiles`,
-#' `interpretation_evidence`, `semantic_facing_evidence`, `local_prompts`,
-#' `semantic_profiles`, `catdes_result` when available, and `catdes_settings` as
-#' attributes.
+#' - Use `interpretation_mode = "standard"` (the default) for groups whose names already have a clear meaning, such as iris species. The LLM should describe these groups without inventing a new identity for them.
+#' - Use `interpretation_mode = "latent"` for groups built by a statistical method, such as clusters from MCA and HCPC. The LLM can suggest what distinguishes each group, but must keep its original identifier. A proposed name is an interpretation, not a statistical result.
 #'
-#' @return When `generate = FALSE`, a character local-first preview when
-#'   `isolate.groups = FALSE`, or the exact named local prompts when
-#'   `isolate.groups = TRUE`. When `generate = TRUE`, a combined data frame when
-#'   `isolate.groups = FALSE`, or the named local backend results when
-#'   `isolate.groups = TRUE`. Mechanical and semantic-stage artifacts are
-#'   attached as attributes in all cases.
+#' ## Compare the groups or describe them one by one?
 #'
+#' - `isolate.groups = FALSE` (the default): prepare **one joint prompt** containing the selected findings for all groups. The LLM can compare them in one response.
+#' - `isolate.groups = TRUE`: prepare **one prompt per group**. Each prompt contains only that group's findings and is suited to a stand-alone portrait.
+#'
+#' This choice changes the scope of the interpretation, **not** the statistical calculations. Joint mode may also keep local prompts for inspection; those are not additional LLM calls.
+#'
+#' ## How to read the findings
+#'
+#' - **Categories:** a group can contain a category more often, or less often, than expected from its presence in the full data. These findings help distinguish groups; they do not prove why the differences exist.
+#' - **Numeric variables:** a group can have higher or lower values of a measurement than the overall reference used by CATDES. Check the meaning and direction of the scale before describing a difference as favorable or unfavorable.
+#' - **Statistical significance:** a small p-value is evidence of an association under the statistical model; it does not tell us how important that difference is in practice.
+#'
+#' The full statistical results retain the tests, p-values, v-tests and identifiers needed for checking the analysis. The prompt presents selected findings as clear factual statements, without asking the LLM to calculate statistics. Several findings may be considered together for interpretation, but this does not establish relationships **between** the descriptive variables or causal mechanisms.
+#'
+#' ## Choose which findings the LLM receives
+#'
+#' - `proba` sets the significance threshold when statistical profiles are calculated or prepared from raw results. It does **not** re-filter a `statistical_profiles` object already supplied through `x`.
+#' - `quali.sample` and `quanti.sample` choose the share of ranked qualitative and quantitative findings shown to the LLM, respectively. A value of `1` keeps all eligible findings; `0` keeps none; values in between keep the highest-ranked findings.
+#' - `drop.negative = TRUE` hides underrepresented qualitative categories and lower quantitative findings **from the prompt**. They are still present in the full statistical results.
+#'
+#' These sampling options select **statistical findings, not rows or participants**. Reducing the prompt can make it easier to read, but it can also hide useful contrasts.
+#'
+#' ## Tell the LLM what you want to understand
+#'
+#' - `introduction`: describe the study, who or what was observed, the meaning of measurements, and relevant context.
+#' - `request`: state the question you want answered. For example, ask for a portrait of each constructed group rather than a list of variables.
+#' - `conclusion`: specify how the final answer should be written. It replaces the complete default `output` block.
+#' - `prompt_overrides` (advanced): replace one or more complete `reading`, `interpretation`, or `output` instruction blocks. **Replacing a block also removes its built-in scientific cautions.** To add your own guidance while keeping the defaults, first retrieve them with [nail_catdes_default_blocks()]. Do not provide `conclusion` and `prompt_overrides$output` together.
+#'
+#' Context and user requests help the LLM understand the study; **they are not additional statistical evidence**.
+#'
+#' ## Add open-ended comments when available
+#'
+#' If `num.textual` identifies a column of individual comments, NaileR keeps that column out of the CATDES calculation and prepares an optional **two-pass interpretation**:
+#'
+#' 1. Interpret the statistical group profiles.
+#' 2. Use selected comments to revisit, enrich or qualify that initial interpretation.
+#'
+#' `textual.sample` chooses the share of non-empty comments within each group. `textual.seed` makes this choice reproducible. Neither changes the full statistical profile or the complete register of comments.
+#'
+#' With `generate = FALSE`, the first prompt and selected comments are available, but the second prompt cannot be finalized without the first LLM response. With `generate = TRUE`, both passes are recorded for inspection through [nail_catdes_enrichment()]. After a successful second pass, [nail_prompt()] and [nail_response()] expose the enriched interpretation. The initial interpretation remains available in the enrichment record. Comments can provide perspective, but they do not change the statistical findings or prove causal explanations.
+#'
+#' ## Preview before generating
+#'
+#' `generate = FALSE` (the default) prepares the prompt or prompts without contacting an LLM. Use [nail_evidence()] to inspect the statistical evidence, [nail_prompt()] to read the exact prompt, and [nail_prompt_blocks()] to inspect its instructions. With `generate = TRUE`, NaileR sends the prompt to the selected provider and model; use [nail_response()] to read the LLM response.
+#' @return With `generate = FALSE`, the main result is one character prompt when `isolate.groups = FALSE`, or named prompts when `isolate.groups = TRUE`. With `generate = TRUE`, it is one backend data frame (joint mode) or named backend results (separate mode).
+#'
+#' Statistical evidence and supporting details are stored as **attributes**, rather than as `$` fields:
+#'
+#' - `statistical_profiles`: the complete group descriptions calculated or reused by R.
+#' - `interpretation_evidence`: the findings selected for the LLM.
+#' - `semantic_facing_evidence`: clear factual statements based on those findings.
+#' - `local_prompts`, `catdes_prompt_blocks`: prompts and instruction blocks kept for checking.
+#' - `semantic_profiles`: structured interpretation records or generation status.
+#' - `catdes_result`: the original FactoMineR result, when available.
+#' - `catdes_settings`: analysis, selection and generation settings.
+#' - `llm_io`: exact prompts and raw responses, when available.
+#'
+#' If `num.textual` is used, [nail_catdes_enrichment()] gives access to the full comment record and the two interpretation passes. [nail_evidence()] still returns the statistical group profiles. The separate [nail_catdes_textual()] workflow remains available for compatibility.
+#'
+#' The default final-answer instruction allows free-form writing; it does not impose JSON or a reporting template.
+#' Use [nail_evidence()] to inspect the statistical evidence, [nail_prompt()] to
+#' read the prompt, [nail_prompt_blocks()] to inspect its instructions, and
+#' [nail_response()] to read the LLM response after generation.
+#' @seealso [FactoMineR::catdes()], [nail_catdes_prep()], [nail_catdes_ground()], [nail_catdes_textual()], [nail_catdes_enrichment()], [nail_catdes_default_blocks()], [nail_evidence()], [nail_prompt()], [nail_prompt_blocks()], [nail_response()]
 #' @importFrom dplyr mutate filter arrange desc pull select slice_sample group_by n ungroup
 #' @importFrom glue glue
 #' @importFrom tibble rownames_to_column column_to_rownames
@@ -1834,61 +2160,377 @@ validate_catdes_inputs <- function(dataset = NULL,
 #' @importFrom rlang sym
 #' @importFrom FactoMineR catdes
 #' @export
-#'
 #' @examples
+#' # All examples below are previews: generate = FALSE never contacts an LLM.
+#' # Inspect the evidence and prompt before requesting any interpretation.
+#'
 #' data(iris)
 #'
-#' # Observed categorical variable: keep and interpret the species names.
-#' prompt <- nail_catdes(
-#'   iris,
+#' ## 1. Iris: characterize the observed species
+#' # Question: which measurements differ across the observed species?
+#' iris_preview <- nail_catdes(
+#'   dataset = iris,
 #'   num.var = 5,
 #'   interpretation_mode = "standard",
+#'   isolate.groups = TRUE,
 #'   generate = FALSE
 #' )
-#' cat(substr(prompt, 1, 700))
+#' iris_evidence <- nail_evidence(iris_preview)
+#' iris_prompt <- nail_prompt(iris_preview, print = FALSE)
+#' iris_evidence
+#' iris_prompt
 #'
-#' # Reuse the mechanical preparation without recomputing catdes().
-#' profiles <- nail_catdes_prep(dataset = iris, num.var = 5)
-#' prompt_from_profiles <- nail_catdes(
-#'   x = profiles,
+#' # The evidence is the complete canonical CATDES object. The prompt is
+#' # the exact request prepared for one prompt per observed species.
+#'
+#' ## 2. Iris: use one joint prompt
+#' iris_joint <- nail_catdes(
+#'   dataset = iris,
+#'   num.var = 5,
 #'   interpretation_mode = "standard",
+#'   isolate.groups = FALSE,
 #'   generate = FALSE
 #' )
+#' nail_evidence(iris_joint)
+#' nail_prompt(iris_joint, print = FALSE)
+#' # The joint option compares the same evidence in one prompt.
 #'
+#' # 3. A custom analytical request changes the question, not the evidence.
+#' iris_custom <- nail_catdes(
+#'   iris, num.var = 5, interpretation_mode = "standard",
+#'   isolate.groups = TRUE,
+#'   request = "Describe the main morphological distinctions.",
+#'   generate = FALSE
+#' )
+#' identical(nail_evidence(iris_preview), nail_evidence(iris_custom))
+#' nail_prompt(iris_custom, print = FALSE)
+#'
+#' # 4. Replace only the final output instruction with the common interface.
+#' iris_conclusion <- nail_catdes(
+#'   dataset = iris, num.var = 5,
+#'   conclusion = "Provide a concise synthesis of the displayed profiles.",
+#'   generate = FALSE
+#' )
+#' nail_prompt(iris_conclusion, print = FALSE)
+#'
+#' # 5. Food-waste survey: MCA/HCPC creates the groups and the public
+#' #    nail_catdes() entry point computes and interprets their CATDES markers.
+#' data(waste)
+#' waste <- waste[-14]
+#' set.seed(1)
+#' waste_mca <- FactoMineR::MCA(
+#'   waste, quali.sup = c(1, 2, 50:76), ncp = 35,
+#'   level.ventil = 0.05, graph = FALSE
+#' )
+#' waste_hcpc <- FactoMineR::HCPC(waste_mca, nb.clust = 3, graph = FALSE)
+#' waste_data <- waste_hcpc$data.clust
+#' waste_preview <- nail_catdes(
+#'   dataset = waste_data, num.var = ncol(waste_data),
+#'   interpretation_mode = "latent",
+#'   introduction = paste(
+#'     "This survey describes reported food-waste practices and related",
+#'     "attitudes. The groups were constructed from the questionnaire",
+#'     "responses; the interpretation should summarize displayed associations,",
+#'     "not explain their causes or rank participants morally."
+#'   ),
+#'   request = paste(
+#'     "For each constructed group, describe the coherent configuration of",
+#'     "reported practices and attitudes supported by the CATDES evidence.",
+#'     "Keep the group identifier and distinguish observations from hypotheses.",
+#'     "Do not infer causes or assign a normative wastefulness score."
+#'   ),
+#'   isolate.groups = TRUE, generate = FALSE
+#' )
+#' waste_group <- names(nail_evidence(waste_preview)$groups)[[1L]]
+#' nail_evidence(waste_preview, select = waste_group)
+#' cat(substr(nail_prompt(waste_preview, select = waste_group,
+#'                        print = FALSE), 1, 700), "\n")
+#'
+#' # 6. Sustainable food systems: declared positions, not observed behaviour.
+#' #    ncp = 100 matches the reference C01 MCA/HCPC protocol; changing it
+#' #    can change the HCPC partition and therefore does not reproduce C01.
+#' data(local_food)
+#' set.seed(1)
+#' food_mca <- FactoMineR::MCA(
+#'   local_food, quali.sup = 46:63, ncp = 100,
+#'   level.ventil = 0.05, graph = FALSE
+#' )
+#' food_hcpc <- FactoMineR::HCPC(food_mca, nb.clust = 3, graph = FALSE)
+#' food_data <- food_hcpc$data.clust
+#' food_preview <- nail_catdes(
+#'   dataset = food_data, num.var = ncol(food_data),
+#'   interpretation_mode = "latent",
+#'   introduction = paste(
+#'     "This survey concerns declared positions about sustainable food",
+#'     "systems. Participants evaluated food-system statements and reported",
+#'     "agreement with additional statements; the resulting groups describe",
+#'     "configurations of responses rather than observed behaviour."
+#'   ),
+#'   request = paste(
+#'     "Describe each constructed group as a configuration of declared",
+#'     "positions, using several CATDES findings together when possible.",
+#'     "Keep the group identifier, distinguish displayed facts from hypotheses,",
+#'     "and do not infer behaviour or causality."
+#'   ),
+#'   isolate.groups = TRUE, drop.negative = TRUE, generate = FALSE
+#' )
+#' food_group <- names(nail_evidence(food_preview)$groups)[[1L]]
+#' nail_evidence(food_preview, select = food_group)
+#' cat(substr(nail_prompt(food_preview, select = food_group,
+#'                        print = FALSE), 1, 700), "\n")
+#'
+#' # 7. Constructed transition groups: keep numeric identifiers in latent mode.
+#' data(atomic_habit_clust)
+#' atomic_latent <- nail_catdes(
+#'   atomic_habit_clust, num.var = 51, interpretation_mode = "latent",
+#'   isolate.groups = TRUE,
+#'   introduction = paste(
+#'     "This survey records perceived ability and perceived restrictiveness",
+#'     "for possible changes in everyday practices. The displayed responses",
+#'     "describe perceptions about these changes, not verified behaviour or",
+#'     "the causes of adoption."
+#'   ),
+#'   request = paste(
+#'     "Describe the configuration of displayed responses for each constructed",
+#'     "group, combining related findings where the evidence supports it.",
+#'     "Do not call perceived ability observed behaviour or infer causal",
+#'     "mechanisms from the group profile."
+#'   ),
+#'   generate = FALSE
+#' )
+#' atomic_group <- names(nail_evidence(atomic_latent)$groups)[[1L]]
+#' nail_evidence(atomic_latent, select = atomic_group)
+#' cat(substr(nail_prompt(atomic_latent, select = atomic_group,
+#'                        print = FALSE), 1, 700), "\n")
+#'
+#' # 8. Selection controls do not alter canonical evidence.
+#' atomic_full <- nail_catdes(
+#'   atomic_habit_clust, num.var = 51, interpretation_mode = "latent",
+#'   isolate.groups = TRUE, generate = FALSE
+#' )
+#' atomic_reduced <- nail_catdes(
+#'   atomic_habit_clust, num.var = 51, interpretation_mode = "latent",
+#'   isolate.groups = TRUE, quali.sample = 0.5, quanti.sample = 0.5,
+#'   drop.negative = TRUE, generate = FALSE
+#' )
+#' identical(nail_evidence(atomic_full), nail_evidence(atomic_reduced))
+#' !identical(nail_prompt(atomic_full, print = FALSE),
+#'            nail_prompt(atomic_reduced, print = FALSE))
+#'
+#' # 9. Reuse a prepared profile through the public preparation function.
+#' atomic_catdes <- FactoMineR::catdes(
+#'   atomic_habit_clust[, c(1:20, 51)], num.var = 21, proba = 0.05
+#' )
+#' atomic_profiles <- nail_catdes_prep(x = atomic_catdes)
+#' atomic_from_profiles <- nail_catdes(
+#'   x = atomic_profiles, interpretation_mode = "latent",
+#'   isolate.groups = FALSE, generate = FALSE
+#' )
+#' nail_evidence(atomic_from_profiles)
+#' cat(substr(nail_prompt(atomic_from_profiles, print = FALSE),
+#'           1, 900), "\n")
+#'
+#' # 10. Customize context, request, and one complete approved block.
+#' blocks <- nail_catdes_default_blocks("latent", isolate.groups = TRUE)
+#' customized <- nail_catdes(
+#'   atomic_habit_clust, num.var = 51, interpretation_mode = "latent",
+#'   introduction = "The study concerns perceived feasibility of food and mobility changes.",
+#'   request = "Summarize the displayed configuration and label it cautiously.",
+#'   prompt_overrides = list(
+#'     interpretation = paste(
+#'       blocks$interpretation,
+#'       "Keep every synthesis traceable to several displayed facts."
+#'     )
+#'   ),
+#'   isolate.groups = TRUE, generate = FALSE
+#' )
+#' customized_group <- names(nail_evidence(customized)$groups)[[1L]]
+#' cat(substr(nail_prompt(customized, select = customized_group,
+#'                        print = FALSE), 1, 800), "\n")
+#'
+#' # 11. Real generation is intentionally kept outside ordinary checks.
 #' \dontrun{
 #' generated <- nail_catdes(
-#'   iris,
-#'   num.var = 5,
-#'   provider = "ollama",
-#'   model = "llama3",
+#'   atomic_habit_clust, num.var = 51, interpretation_mode = "latent",
+#'   isolate.groups = TRUE, provider = "ollama", model = "llama3",
 #'   generate = TRUE
 #' )
-#' cat(generated$response)
+#' generated_group <- names(nail_evidence(generated)$groups)[[1L]]
+#' nail_evidence(generated, select = generated_group)
+#' cat(substr(nail_prompt(generated, select = generated_group,
+#'                        print = FALSE), 1, 800), "\n")
+#' nail_response(generated, select = generated_group, print = FALSE)
+#' }
+#'
+#' # Optional Gemini generation: one joint Iris request.
+#' # This is opt-in and requires a user-managed GEMINI_API_KEY; it is not run
+#' # by ordinary package checks. A joint call produces one response containing
+#' # the observed species together.
+#' \dontrun{
+#' iris_gemini <- nail_catdes(
+#'   iris, num.var = 5, interpretation_mode = "standard",
+#'   isolate.groups = FALSE,
+#'   provider = "gemini", model = "gemini-2.5-flash", generate = TRUE
+#' )
+#' nail_evidence(iris_gemini)
+#' nail_prompt(iris_gemini, print = FALSE)
+#' nail_response(iris_gemini, print = FALSE)
+#' }
+#'
+#' # 12. Prepare a two-pass CATDES enrichment without contacting an LLM.
+#' #     The second prompt cannot be final until the first response exists.
+#' data(atomic_habit_clust, package = "NaileR")
+#' car_enriched_preview <- nail_catdes(
+#'   atomic_habit_clust, num.var = 51, num.textual = 31,
+#'   textual.sample = 0.5, textual.seed = 123,
+#'   interpretation_mode = "latent",
+#'   isolate.groups = FALSE,
+#'   generate = FALSE
+#' )
+#' nail_evidence(car_enriched_preview)
+#' nail_prompt(car_enriched_preview, print = FALSE)
+#' nail_catdes_enrichment(car_enriched_preview)$second_pass$status
+#'
+#' \dontrun{
+#' car_enriched <- nail_catdes(
+#'   atomic_habit_clust, num.var = 51, num.textual = 31,
+#'   textual.sample = 0.5, textual.seed = 123,
+#'   interpretation_mode = "latent",
+#'   isolate.groups = FALSE,
+#'   provider = "gemini", model = "gemini-2.5-flash", generate = TRUE
+#' )
+#' # nail_response() exposes the enriched second-pass response after a
+#' # successful enrichment. The first-pass response is in the enrichment
+#' # record, alongside the second-pass response.
+#' nail_response(car_enriched, print = FALSE) # enriched second-pass response
+#' nail_catdes_enrichment(car_enriched)$second_pass$responses
+#' }
+#'
+#' # 13. Two-pass textual enrichment on the public Breton subset.
+#' #     The ACM--HCPC profiles are exploratory; comments supplement, but do
+#' #     not change, the CATDES evidence. This preview never contacts an LLM.
+#' data(bretons, package = "NaileR")
+#' breton_assertions <- c(
+#'   grep("^assertion_q17_", names(bretons), value = TRUE),
+#'   grep("^assertion_q2[1-5]_", names(bretons), value = TRUE)
+#' )
+#' set.seed(1)
+#' breton_mca <- FactoMineR::MCA(bretons[breton_assertions], ncp = 10,
+#'                               graph = FALSE)
+#' breton_hcpc <- FactoMineR::HCPC(breton_mca, nb.clust = 3, graph = FALSE)
+#' stopifnot(identical(rownames(bretons), rownames(breton_hcpc$data.clust)))
+#' breton_data <- data.frame(
+#'   bretons[breton_assertions],
+#'   quality_food_open = as.character(bretons$quality_food_open),
+#'   profile = factor(breton_hcpc$data.clust[[ncol(breton_hcpc$data.clust)]]),
+#'   check.names = FALSE
+#' )
+#' intro_breton <- paste(
+#'   "This exploratory survey examines declared positions about an ideal food",
+#'   "system among respondents living in administrative Brittany.",
+#'   "The profiles describe configurations of assertions; comments are not",
+#'   "observed behaviour and do not support causal or regional generalisation."
+#' )
+#' request_breton <- paste(
+#'   "Describe the exploratory groups using several CATDES findings and, when",
+#'   "available, the selected comments. Keep group identifiers, distinguish",
+#'   "facts from hypotheses, and do not infer causes or regional differences."
+#' )
+#' breton_result <- nail_catdes(
+#'   dataset = breton_data, num.var = 49, num.textual = 48,
+#'   textual.sample = 0.5, textual.seed = 123,
+#'   interpretation_mode = "latent", isolate.groups = FALSE,
+#'   drop.negative = FALSE, introduction = intro_breton,
+#'   request = request_breton, generate = FALSE
+#' )
+#' nail_evidence(breton_result)
+#' nail_prompt(breton_result, print = FALSE)
+#' nail_catdes_enrichment(breton_result)$selected_texts[, c("text_id", "group")]
+#'
+#' \dontrun{
+#' # The second response is created only when generation is requested and
+#' # the first generation succeeds; it is not run by package checks.
+#' breton_generated <- nail_catdes(
+#'   dataset = breton_data, num.var = 49, num.textual = 48,
+#'   textual.sample = 0.5, textual.seed = 123,
+#'   interpretation_mode = "latent", isolate.groups = FALSE,
+#'   drop.negative = FALSE, introduction = intro_breton,
+#'   request = request_breton, provider = "gemini",
+#'   model = "gemini-2.5-flash", max_output_tokens = 32768L,
+#'   max_tries = 1L, timeout = 120, generate = TRUE
+#' )
+#' audit <- nail_catdes_enrichment(breton_generated)
+#' nail_response(breton_generated, print = FALSE)
+#' audit$first_pass$responses
+#' audit$second_pass$responses
 #' }
 nail_catdes <- function(dataset = NULL,
                         num.var = NULL,
+                        x = NULL,
+                        num.textual = NULL,
                         introduction = NULL,
                         request = NULL,
-                        model = "llama3",
-                        provider = c("ollama", "gemini"),
+                        conclusion = NULL,
+                        interpretation_mode = c("standard", "latent"),
                         isolate.groups = FALSE,
+                        proba = 0.05,
+                        row.w = NULL,
                         quali.sample = 1,
                         quanti.sample = 1,
                         drop.negative = FALSE,
-                        proba = 0.05,
-                        row.w = NULL,
-                        interpretation_mode = c("standard", "latent"),
-                        prompt_style = c("detailed", "compact"),
+                        textual.sample = 1,
+                        textual.seed = NULL,
+                        prompt_overrides = NULL,
+                        provider = c("ollama", "gemini"),
+                        model = "llama3",
                         generate = FALSE,
-                        x = NULL,
                         ...) {
+  dots_call <- match.call(expand.dots = FALSE)[["..."]]
+  if (!is.null(dots_call) && "prompt_style" %in% names(dots_call)) {
+    stop(
+      "`prompt_style` was removed from `nail_catdes()`. Use `request` or `prompt_overrides` to customize the prompt.",
+      call. = FALSE
+    )
+  }
+  model_missing <- missing(model)
   interpretation_mode <- match.arg(interpretation_mode)
-  prompt_style <- match.arg(prompt_style)
   provider <- match.arg(provider)
+  model <- .resolve_llm_model(model, provider, model_missing)
+  llm_api_options <- list(...)
+  .validate_llm_api_options(llm_api_options, provider)
+  conclusion <- .validate_catdes_conclusion(conclusion)
+  prompt_overrides <- .validate_catdes_prompt_overrides(prompt_overrides)
+  if (!is.null(conclusion) && "output" %in% names(prompt_overrides)) {
+    stop(
+      "`conclusion` and `prompt_overrides$output` cannot both be supplied; choose one.",
+      call. = FALSE
+    )
+  }
+  prompt_overrides_for_prompt <- prompt_overrides
+  if (!is.null(conclusion)) {
+    prompt_overrides_for_prompt <- c(
+      prompt_overrides,
+      list(output = conclusion)
+    )
+  }
+
+  textual_spec <- .validate_catdes_textual_arguments(
+    dataset = dataset,
+    x = x,
+    num.var = num.var,
+    num.textual = num.textual,
+    textual.sample = textual.sample,
+    textual.seed = textual.seed
+  )
+  statistical_input <- .prepare_catdes_statistical_dataset(
+    dataset = dataset,
+    num.var = if (is.null(textual_spec)) num.var else textual_spec$num.var,
+    num.textual = if (is.null(textual_spec)) NULL else textual_spec$num.textual
+  )
 
   validate_catdes_inputs(
-    dataset = dataset,
-    num.var = num.var,
+    dataset = statistical_input$dataset,
+    num.var = statistical_input$num.var,
     x = x,
     isolate.groups = isolate.groups,
     quali.sample = quali.sample,
@@ -1896,14 +2538,13 @@ nail_catdes <- function(dataset = NULL,
     drop.negative = drop.negative,
     proba = proba,
     generate = generate,
-    interpretation_mode = interpretation_mode,
-    prompt_style = prompt_style
+    interpretation_mode = interpretation_mode
   )
 
   normalized <- .normalize_nail_catdes_input(
     x = x,
-    dataset = dataset,
-    num.var = num.var,
+    dataset = statistical_input$dataset,
+    num.var = statistical_input$num.var,
     proba = proba,
     row.w = row.w
   )
@@ -1925,15 +2566,14 @@ nail_catdes <- function(dataset = NULL,
     introduction <- if (interpretation_mode == "standard") {
       "For this study, observations were described according to an explicit categorical variable."
     } else {
-      "For this study, observations were grouped according to their similarities."
+      "The displayed groups are interpreted from their statistical profiles; their provenance is defined by the supplied data and analysis."
     }
   }
 
   if (is.null(request)) {
     request <- build_request_catdes(
       interpretation_mode = interpretation_mode,
-      isolate_groups = isolate.groups,
-      prompt_style = prompt_style
+      isolate_groups = isolate.groups
     )
   }
 
@@ -1942,16 +2582,41 @@ nail_catdes <- function(dataset = NULL,
     introduction = introduction,
     request = request,
     interpretation_mode = interpretation_mode,
-    target_label = normalized$target_label
+    target_label = normalized$target_label,
+    prompt_overrides = prompt_overrides_for_prompt
   )
-  combined_prompt_preview <- .combine_local_prompt_preview_nail_catdes(
-    local_prompts,
-    interpretation_mode
-  )
+  local_prompt_blocks <- attr(local_prompts, "catdes_prompt_blocks", exact = TRUE)
+
+  if (isTRUE(isolate.groups)) {
+    prompt_blocks <- local_prompt_blocks
+    actual_prompt <- NULL
+  } else {
+    prompt_blocks <- .build_catdes_prompt_blocks_nail_catdes(
+      semantic_facing_evidence = semantic_facing_evidence,
+      introduction = introduction,
+      request = request,
+      interpretation_mode = interpretation_mode,
+      target_label = normalized$target_label,
+      isolate_groups = FALSE,
+      prompt_overrides = prompt_overrides_for_prompt
+    )
+    actual_prompt <- .render_catdes_prompt_blocks_nail_catdes(
+      blocks = prompt_blocks$portfolio
+    )
+  }
 
   n_ready_groups <- interpretation_evidence$metadata$n_ready_groups
   n_selected <- interpretation_evidence$metadata$n_selected_evidence
-  llm_calls <- if (isTRUE(generate)) as.integer(n_ready_groups) else 0L
+  generation_architecture <- if (isTRUE(isolate.groups)) "local" else "joint"
+  llm_calls <- if (!isTRUE(generate)) {
+    0L
+  } else if (isTRUE(isolate.groups)) {
+    as.integer(n_ready_groups)
+  } else if (n_selected > 0L) {
+    1L
+  } else {
+    0L
+  }
 
   catdes_settings <- list(
     source_type = normalized$source_type,
@@ -1962,7 +2627,6 @@ nail_catdes <- function(dataset = NULL,
     requested_proba = proba,
     proba_reapplied_to_prepared_profiles = FALSE,
     interpretation_mode = interpretation_mode,
-    prompt_style = prompt_style,
     isolate_groups = isolate.groups,
     quali_sample = quali.sample,
     quanti_sample = quanti.sample,
@@ -1977,7 +2641,9 @@ nail_catdes <- function(dataset = NULL,
       normalized$metadata$statistical_profiles_canonicalized
     ),
     semantic_representation = "hybrid_plain",
-    generation_architecture = "local_first",
+    generation_architecture = generation_architecture,
+    prompt_scope = generation_architecture,
+    local_prompts_for_audit_only = !isTRUE(isolate.groups),
     global_synthesis_performed = FALSE,
     n_selected_evidence = as.integer(n_selected),
     n_displayed_evidence = as.integer(
@@ -1988,20 +2654,90 @@ nail_catdes <- function(dataset = NULL,
     )
   )
 
+  if (!is.null(textual_spec)) {
+    catdes_settings$textual_enrichment <- TRUE
+    catdes_settings$num_textual <- as.integer(textual_spec$num.textual)
+    catdes_settings$textual_sample <- textual_spec$textual.sample
+    catdes_settings$textual_seed <- textual_spec$textual.seed
+    catdes_settings$first_pass_llm_calls <- as.integer(llm_calls)
+    catdes_settings$second_pass_llm_calls <- 0L
+  }
+
   semantic_profiles <- .build_semantic_profiles_nail_catdes(
     local_results = NULL,
     local_prompts = local_prompts,
     semantic_facing_evidence = semantic_facing_evidence,
     interpretation_mode = interpretation_mode,
     target_label = normalized$target_label,
-    generated = FALSE
+    generated = FALSE,
+    architecture = generation_architecture
+  )
+
+  active_prompts <- if (isTRUE(isolate.groups)) {
+    local_prompts
+  } else {
+    stats::setNames(list(actual_prompt), "portfolio")
+  }
+
+  textual_prepared <- if (is.null(textual_spec)) {
+    NULL
+  } else {
+    .prepare_catdes_textual_enrichment(
+      dataset = dataset,
+      num.var = textual_spec$num.var,
+      num.textual = textual_spec$num.textual,
+      textual.sample = textual_spec$textual.sample,
+      textual.seed = textual_spec$textual.seed
+    )
+  }
+
+  llm_io <- .new_nail_llm_io(
+    stage = "interpretation",
+    prompts = active_prompts,
+    responses = NULL,
+    metadata = list(
+      analysis = "nail_catdes",
+      scope = generation_architecture,
+      architecture = generation_architecture,
+      provider = provider,
+      model = model,
+      interpretation_mode = interpretation_mode,
+      local_prompts_for_audit_only = !isTRUE(isolate.groups)
+    )
   )
 
   if (!isTRUE(generate)) {
     result <- if (isTRUE(isolate.groups)) {
       local_prompts
     } else {
-      combined_prompt_preview
+      actual_prompt
+    }
+
+    enrichment <- if (is.null(textual_prepared)) {
+      NULL
+    } else {
+      first_responses <- if (isTRUE(isolate.groups)) {
+        stats::setNames(
+          vector("list", length(active_prompts)),
+          names(active_prompts)
+        )
+      } else {
+        list(portfolio = NULL)
+      }
+      .new_catdes_textual_enrichment(
+        textual_evidence = textual_prepared$textual_evidence,
+        interpretation_input = textual_prepared$interpretation_input,
+        selected_texts = textual_prepared$selected_texts,
+        semantic_facing_evidence = semantic_facing_evidence,
+        interpretation_evidence = interpretation_evidence,
+        num.textual = textual_spec$num.textual,
+        first_prompts = active_prompts,
+        first_responses = first_responses,
+        isolate.groups = isolate.groups,
+        textual.sample = textual_spec$textual.sample,
+        textual.seed = textual_spec$textual.seed,
+        generate = FALSE
+      )
     }
 
     return(.attach_nail_catdes_artifacts(
@@ -2010,12 +2746,14 @@ nail_catdes <- function(dataset = NULL,
       interpretation_evidence,
       semantic_facing_evidence,
       local_prompts,
+      prompt_blocks,
       semantic_profiles,
-      catdes_settings
+      catdes_settings,
+      llm_io,
+      catdes_textual_enrichment = enrichment
     ))
   }
 
-  llm_api_options <- list(...)
   call_llm <- function(prompt) {
     response <- .call_llm_base(
       provider = provider,
@@ -2028,53 +2766,139 @@ nail_catdes <- function(dataset = NULL,
     response
   }
 
-  local_results <- stats::setNames(
-    vector("list", length(local_prompts)),
-    names(local_prompts)
-  )
+  if (isTRUE(isolate.groups)) {
+    local_results <- stats::setNames(
+      vector("list", length(local_prompts)),
+      names(local_prompts)
+    )
 
-  for (group_name in names(local_prompts)) {
-    group_evidence <- interpretation_evidence$groups[[group_name]]
-    local_results[[group_name]] <- if (identical(group_evidence$status, "ready")) {
-      call_llm(local_prompts[[group_name]])
-    } else {
+    for (group_name in names(local_prompts)) {
+      group_evidence <- interpretation_evidence$groups[[group_name]]
+      local_results[[group_name]] <- if (identical(group_evidence$status, "ready")) {
+        call_llm(local_prompts[[group_name]])
+      } else {
+        .catdes_no_results_data_frame(
+          model = model,
+          prompt = local_prompts[[group_name]],
+          response = paste0(
+            "No selected statistical evidence found for group '",
+            group_name,
+            "'."
+          )
+        )
+      }
+    }
+
+    semantic_profiles <- .build_semantic_profiles_nail_catdes(
+      local_results = local_results,
+      local_prompts = local_prompts,
+      semantic_facing_evidence = semantic_facing_evidence,
+      interpretation_mode = interpretation_mode,
+      target_label = normalized$target_label,
+      generated = TRUE,
+      architecture = "local"
+    )
+    llm_io <- .new_nail_llm_io(
+      stage = "interpretation",
+      prompts = local_prompts,
+      responses = .catdes_llm_responses(
+        local_results,
+        interpretation_evidence
+      ),
+      metadata = list(
+        analysis = "nail_catdes",
+        scope = "local",
+        architecture = "local",
+        provider = provider,
+        model = model,
+        interpretation_mode = interpretation_mode,
+        local_prompts_for_audit_only = FALSE
+      )
+    )
+    result <- local_results
+  } else {
+    result <- if (n_selected == 0L) {
+      message("Execution halted: No selected statistical evidence. Nothing to generate.")
       .catdes_no_results_data_frame(
         model = model,
-        prompt = local_prompts[[group_name]],
-        response = paste0(
-          "No selected statistical evidence found for group '",
-          group_name,
-          "'."
-        )
+        prompt = actual_prompt,
+        response = "No selected statistical evidence found."
       )
+    } else {
+      call_llm(actual_prompt)
     }
+
+    semantic_profiles <- .build_semantic_profiles_nail_catdes(
+      local_results = NULL,
+      local_prompts = local_prompts,
+      semantic_facing_evidence = semantic_facing_evidence,
+      interpretation_mode = interpretation_mode,
+      target_label = normalized$target_label,
+      generated = TRUE,
+      architecture = "joint"
+    )
+    joint_response <- if (n_selected > 0L) {
+      .catdes_backend_response_text(result)
+    } else {
+      NULL
+    }
+    llm_io <- .new_nail_llm_io(
+      stage = "interpretation",
+      prompts = stats::setNames(list(actual_prompt), "portfolio"),
+      responses = if (is.null(joint_response)) {
+        NULL
+      } else {
+        stats::setNames(list(joint_response), "portfolio")
+      },
+      metadata = list(
+        analysis = "nail_catdes",
+        scope = "joint",
+        architecture = "joint",
+        provider = provider,
+        model = model,
+        interpretation_mode = interpretation_mode,
+        local_prompts_for_audit_only = TRUE
+      )
+    )
   }
 
-  semantic_profiles <- .build_semantic_profiles_nail_catdes(
-    local_results = local_results,
-    local_prompts = local_prompts,
-    semantic_facing_evidence = semantic_facing_evidence,
-    interpretation_mode = interpretation_mode,
-    target_label = normalized$target_label,
-    generated = TRUE
-  )
-
-  result <- if (isTRUE(isolate.groups)) {
-    local_results
-  } else if (n_selected == 0L) {
-    message("Execution halted: No selected statistical evidence. Nothing to generate.")
-    .catdes_no_results_data_frame(
-      model = model,
-      prompt = combined_prompt_preview,
-      response = "No selected statistical evidence found."
-    )
+  enrichment <- if (is.null(textual_prepared)) {
+    NULL
   } else {
-    .combine_local_results_nail_catdes(
-      local_results = local_results,
-      combined_prompt = combined_prompt_preview,
-      model = model,
-      interpretation_mode = interpretation_mode
+    first_responses <- .catdes_textual_first_responses(
+      local_results = if (isTRUE(isolate.groups)) local_results else NULL,
+      result = result,
+      interpretation_evidence = interpretation_evidence,
+      isolate.groups = isolate.groups,
+      n_selected = n_selected
     )
+    enrichment <- .run_catdes_textual_enrichment(
+      prepared = textual_prepared,
+      semantic_facing_evidence = semantic_facing_evidence,
+      interpretation_evidence = interpretation_evidence,
+      num.textual = textual_spec$num.textual,
+      first_prompts = active_prompts,
+      first_responses = first_responses,
+      introduction = introduction,
+      isolate.groups = isolate.groups,
+      textual.sample = textual_spec$textual.sample,
+      textual.seed = textual_spec$textual.seed,
+      provider = provider,
+      model = model,
+      llm_api_options = llm_api_options
+    )
+  }
+
+  if (!is.null(enrichment)) {
+    second_status <- enrichment$second_pass$status
+    n_second_calls <- sum(second_status %in% c("generated", "generation_failed"))
+    catdes_settings$textual_enrichment <- TRUE
+    catdes_settings$num_textual <- as.integer(textual_spec$num.textual)
+    catdes_settings$textual_sample <- textual_spec$textual.sample
+    catdes_settings$textual_seed <- textual_spec$textual.seed
+    catdes_settings$first_pass_llm_calls <- as.integer(llm_calls)
+    catdes_settings$second_pass_llm_calls <- as.integer(n_second_calls)
+    catdes_settings$llm_calls <- as.integer(llm_calls + n_second_calls)
   }
 
   .attach_nail_catdes_artifacts(
@@ -2083,7 +2907,10 @@ nail_catdes <- function(dataset = NULL,
     interpretation_evidence,
     semantic_facing_evidence,
     local_prompts,
+    prompt_blocks,
     semantic_profiles,
-    catdes_settings
+    catdes_settings,
+    llm_io,
+    catdes_textual_enrichment = enrichment
   )
 }

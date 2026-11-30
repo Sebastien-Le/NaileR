@@ -11,4 +11,9 @@
 #' @param lhs A value or the magrittr placeholder.
 #' @param rhs A function call using the magrittr semantics.
 #' @return The result of calling `rhs(lhs)`.
+#' @examples
+#' data(iris)
+#' iris_means <- iris %>%
+#'   aggregate(. ~ Species, data = ., FUN = mean)
+#' iris_means
 NULL

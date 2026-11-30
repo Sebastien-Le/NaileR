@@ -2,127 +2,307 @@
 % Please edit documentation in R/nail_descfreq.R
 \name{nail_descfreq}
 \alias{nail_descfreq}
-\title{Interpret the rows of a contingency table using evidence-first frequency profiles}
+\title{Describe and compare frequency profiles}
 \usage{
 nail_descfreq(
   dataset,
   introduction = NULL,
   request = NULL,
   conclusion = NULL,
-  model = "llama3",
-  provider = c("ollama", "gemini"),
-  isolate.groups = FALSE,
-  sample.pct = 1,
-  drop.negative = FALSE,
-  by.quali = NULL,
-  proba = 0.05,
   interpretation_mode = c("description", "comparison"),
   rows_are_ordered = FALSE,
   explicit_row_labels = FALSE,
+  isolate.groups = FALSE,
+  by.quali = NULL,
+  proba = 0.05,
+  sample.pct = 1,
+  drop.negative = FALSE,
+  prompt_overrides = NULL,
+  provider = c("ollama", "gemini"),
+  model = "llama3",
   generate = FALSE,
   ...
 )
 }
 \arguments{
-\item{dataset}{A data frame corresponding to a contingency table. Cells must
-contain non-negative integer-like frequencies.}
+\item{dataset}{Data frame of non-negative integer-like counts. Rows represent
+groups or items, and columns represent attributes. All columns must be
+numeric; every row and column must have a positive total. Column names must
+be non-empty and unambiguous.}
 
-\item{introduction}{Optional study context included in the LLM prompt.}
+\item{introduction}{Context of the study, such as what rows and columns mean.
+Added to the prompt, not to the statistical evidence. \code{NULL} uses a default.}
 
-\item{request}{Optional analytical request sent to the LLM.}
+\item{request}{Question for the LLM. \code{NULL} uses a default request.}
 
-\item{conclusion}{Optional final output-instruction block.}
+\item{conclusion}{Instructions for the final response. \code{NULL} uses a default.}
 
-\item{model}{Model name for the selected provider.}
+\item{interpretation_mode}{\code{"description"} (default) describes what stands out
+in each row; \code{"comparison"} emphasizes differences between rows.}
 
-\item{provider}{LLM backend, either \code{"ollama"} or \code{"gemini"}.}
+\item{rows_are_ordered}{Set \code{TRUE} if row order has a substantive meaning, such
+as ordered age groups. This informs the LLM but does not change statistics.}
 
-\item{isolate.groups}{Logical. If \code{TRUE}, build one independent prompt per
-row. If \code{FALSE}, build one prompt containing all rows.}
+\item{explicit_row_labels}{Set \code{TRUE} if existing row names have meaning and
+must be kept by the LLM. This does not change statistics.}
 
-\item{sample.pct}{Proportion in \verb{[0, 1]} of eligible retained markers shown
-to the LLM. This never changes the canonical \code{frequency_profiles}.}
+\item{isolate.groups}{\code{FALSE} (default) puts all rows in one prompt; \code{TRUE}
+builds a separate prompt for each row. This does not change statistics.}
 
-\item{drop.negative}{Logical. If \code{TRUE}, under-represented attributes are
-excluded only from the prompt-selection layer.}
+\item{by.quali}{Optional group label for each source row. Rows sharing a
+label are added together \emph{before} the analysis. Unlike prompt settings,
+this changes the analyzed table and the resulting statistics.}
 
-\item{by.quali}{Optional grouping vector with one value per source row.
-Source rows sharing a level are summed before row characterization, as in
-\code{\link[FactoMineR:desfreq]{FactoMineR::descfreq()}}.}
+\item{proba}{Significance threshold passed to \code{\link[FactoMineR:desfreq]{FactoMineR::descfreq()}}.
+Default: \code{0.05}. Changing this can change the retained markers.}
 
-\item{proba}{Significance threshold passed to \code{\link[FactoMineR:desfreq]{FactoMineR::descfreq()}}.}
+\item{sample.pct}{Share of retained markers shown to the LLM, between \code{0}
+(none) and \code{1} (all). Does not sample source rows or change the complete
+\code{frequency_profiles} object.}
 
-\item{interpretation_mode}{Either \code{"description"} or \code{"comparison"}.}
+\item{drop.negative}{If \code{TRUE}, underrepresented attributes are omitted from
+the LLM prompt only; they remain in the complete statistical results.}
 
-\item{rows_are_ordered}{Logical contextual flag indicating that row order has
-external substantive meaning. It does not alter statistical evidence.}
+\item{prompt_overrides}{Advanced: named list replacing the entire \code{reading}
+and/or \code{interpretation} prompt blocks. To preserve the default safeguards,
+start from \code{\link[=nail_descfreq_default_blocks]{nail_descfreq_default_blocks()}} and extend its text.}
 
-\item{explicit_row_labels}{Logical contextual flag indicating that row names
-already have substantive meaning and should not be renamed by the LLM.}
+\item{provider}{LLM provider, \code{"ollama"} (default) or \code{"gemini"}.}
 
-\item{generate}{Logical. If \code{FALSE}, build prompt(s) without contacting an
-LLM. If \code{TRUE}, call the selected backend.}
+\item{model}{LLM model name. If omitted, uses \code{"llama3"} for Ollama and
+\code{"gemini-2.5-flash"} for Gemini. An explicit model is respected.}
 
-\item{...}{Additional provider-specific generation arguments.}
+\item{generate}{\code{FALSE} (default) builds prompt(s) only, without contacting a
+model. \code{TRUE} sends prompt(s) to the selected provider.}
+
+\item{...}{Additional provider-specific model options. Unknown or invalid
+options cause an error, including in preview mode.}
 }
 \value{
-For backward compatibility, a prompt string or named list of prompts
-when \code{generate = FALSE}; a model/prompt/response list or named list of such
-results when \code{generate = TRUE}.
+When \code{generate = FALSE}, a character string containing the joint
+prompt if \code{isolate.groups = FALSE}, or a named list of prompts if
+\code{isolate.groups = TRUE}. When \code{generate = TRUE}, the backend result for a
+joint call, or a named list of backend results for separate calls.
 
-Every return carries:
+Analytical results are attached as \strong{attributes}, not \code{$} fields:
 \itemize{
-\item \code{frequency_profiles}: complete canonical contingency-frequency evidence;
-\item \code{interpretation_evidence}: deterministic subset selected for the prompt;
-\item \code{semantic_facing_evidence}: plain-language factual evidence shown to the
-LLM;
-\item \code{descfreq_result}: the original single \code{\link[FactoMineR:desfreq]{FactoMineR::descfreq()}} result;
-\item \code{descfreq_settings}: execution and interpretation settings;
-\item \code{llm_io}: exact prompt(s) and raw LLM response(s) for \code{\link[=nail_prompt]{nail_prompt()}} and
-\code{\link[=nail_response]{nail_response()}}.
+\item \code{frequency_profiles}: full table profiles with counts, percentages,
+retained markers and statistical test values;
+\item \code{interpretation_evidence}: the markers selected for the LLM;
+\item \code{semantic_facing_evidence}: factual statements shown to the LLM;
+\item \code{descfreq_prompt_blocks}: prompt building blocks;
+\item \code{descfreq_result}: original \code{FactoMineR::descfreq()} result;
+\item \code{descfreq_settings}: the analysis and interpretation settings;
+\item \code{llm_io}: exact prompts and raw responses when available.
 }
+
+Use \code{\link[=nail_evidence]{nail_evidence()}} to inspect the evidence, \code{\link[=nail_prompt]{nail_prompt()}} for the
+prompt, \code{\link[=nail_prompt_blocks]{nail_prompt_blocks()}} to inspect its instructions, and
+\code{\link[=nail_response]{nail_response()}} for a generated answer. In a preview, no LLM response
+is available.
 }
 \description{
-\code{nail_descfreq()} characterizes the rows of a contingency table with
-\code{\link[FactoMineR:desfreq]{FactoMineR::descfreq()}}. It first stores complete canonical
-\code{frequency_profiles}, then selects a deterministic subset of retained
-statistical markers for semantic interpretation.
+Find which attributes are especially frequent, or less frequent, in each row
+of a table of counts. A row is described relative to the whole table.
 }
 \details{
-The canonical evidence is invariant to \code{generate}, \code{isolate.groups},
-\code{sample.pct}, \code{drop.negative}, \code{interpretation_mode}, \code{rows_are_ordered},
-\code{explicit_row_labels}, \code{introduction}, \code{request}, and \code{conclusion}. These
-arguments affect only the interpretation layer.
+With raw counts, \code{\link[FactoMineR:desfreq]{FactoMineR::descfreq()}} identifies statistically notable
+row-by-attribute associations. NaileR keeps the results computed by R and
+prepares a prompt for an optional LLM interpretation. The LLM does not perform
+or check the statistical analysis.
+\subsection{What does a frequency profile mean?}{
 
-FactoMineR retains row-column cells using its two-sided hypergeometric test.
-NaileR does not recompute or replace that test. It normalizes the returned
-statistics into stable row profiles and assigns deterministic evidence IDs.
+For each row, the \emph{row percentage} is an attribute's count divided by the
+total counts in that row. The \emph{global percentage} is the attribute's count
+across all rows divided by the overall table count. An attribute is
+\emph{overrepresented} when its row percentage is greater than its global
+percentage and \emph{underrepresented} when it is smaller.
 
-For prompt selection, NaileR ranks retained evidence by increasing p-value,
-then decreasing absolute v-test. When both over- and under-represented
-evidence are eligible and at least two prompt slots are available, the
-strongest marker from each direction is preserved before remaining slots
-are filled by canonical rank.
+For example, if \code{animal} makes up 30\% of the recorded term counts in one row
+and 10\% of all recorded term counts, it is relatively more frequent in that
+row. It need not be exclusive to that row. These percentages concern counts
+in the table; they are not automatically percentages of respondents.
 
-Technical p-values, v-tests, counts, and the full table remain inspectable
-through \code{\link[=nail_evidence]{nail_evidence()}}. The LLM-facing semantic facts use only explicit
-direction and row-versus-global frequency information.
+\code{\link[FactoMineR:desfreq]{FactoMineR::descfreq()}} uses a two-sided hypergeometric test to retain
+statistical row-attribute associations. Their p-values and \code{v.test} values
+remain in the stored results. The prompt describes the selected relative
+frequencies and directions in plain language. Statistical significance does
+not imply a large effect, and association does not establish a cause.
+}
+
+\subsection{Describe or compare?}{
+
+\code{interpretation_mode} determines whether to focus on each row's profile or
+contrasts between rows. \code{isolate.groups} independently decides whether to
+use one joint prompt (\code{FALSE}) or one prompt per row (\code{TRUE}). Row order and
+explicit row labels supply contextual information, not further evidence.
+}
+
+\subsection{Choosing what to show the LLM}{
+
+\code{proba} changes the statistical threshold used by \code{descfreq()}.
+\code{sample.pct} selects a fixed proportion of the retained results to display
+without changing the full statistical profile. \code{drop.negative = TRUE} hides
+underrepresentations from the prompt only. Keeping both directions often
+produces a more balanced description. Selection follows a fixed ranking and,
+when possible, preserves evidence in both directions. \code{by.quali} is different:
+it combines rows \emph{before} the analysis and therefore changes the statistics.
+}
+
+\subsection{Study context and interpretation}{
+
+\code{introduction}, \code{request}, and \code{conclusion} supply the study context, question,
+and final-response instructions. They are not statistical evidence.
+\code{prompt_overrides} replaces complete instruction blocks, so replacing them
+can remove the default scientific safeguards. A generated interpretation
+should be checked against the retained evidence.
+}
+
+\subsection{Preview before generating}{
+
+With \code{generate = FALSE} (the default), NaileR prepares the prompt without
+contacting an LLM. The complete statistical evidence and the selected
+evidence for the prompt remain available for inspection. For example:
+
+\preformatted{
+preview <- nail_descfreq(dataset = beard_cont, generate = FALSE)
+nail_evidence(preview)
+nail_prompt(preview, print = FALSE)
+}
+
+Use \code{\link[=nail_prompt_blocks]{nail_prompt_blocks()}} to inspect the prompt instructions. With
+\code{generate = TRUE}, NaileR sends the prompt to the selected provider and
+model; use \code{\link[=nail_response]{nail_response()}} to read the LLM response.
+}
 }
 \examples{
-tab <- data.frame(
-  sweet = c(30, 5, 10),
-  bitter = c(5, 30, 10),
-  neutral = c(10, 10, 30),
-  row.names = c("A", "B", "C")
-)
+## 1. Beards: describe eight observed frequency profiles
+# Question: which recorded descriptors characterize each beard type?
+data(beard_cont, package = "NaileR")
 
-preview <- nail_descfreq(
-  tab,
+beard_preview <- nail_descfreq(
+  dataset = beard_cont,
+  introduction = paste(
+    "This survey describes eight observed beard types using frequency",
+    "profiles across beard descriptors. The rows are the identifiers B1",
+    "to B8."
+  ),
+  request = paste(
+    "Describe what distinguishes each beard type from the overall",
+    "descriptor profile and propose a concise descriptive name. Base every",
+    "statement on the displayed frequency evidence; do not invent",
+    "appearance or causes."
+  ),
+  interpretation_mode = "description",
   isolate.groups = TRUE,
   generate = FALSE
 )
 
-nail_evidence(preview, select = "A")
-nail_prompt(preview, select = "A")
+beard_evidence <- nail_evidence(beard_preview)
+beard_prompt <- nail_prompt(beard_preview, print = FALSE)
+beard_evidence
+beard_prompt
 
+# The evidence contains the retained frequencies and statistical markers.
+# The prompts contain one request for each beard type. A generated name is
+# an interpretation of these profiles, not a factual property of a beard.
+
+## 2. Children: compare frequency profiles across education levels
+data(children, package = "FactoMineR")
+children_table <- children[1:14, 1:5] |> t() |> as.data.frame()
+rownames(children_table) <- c(
+  "No education", "Elementary school", "Middle school",
+  "High school", "University"
+)
+
+children_preview <- nail_descfreq(
+  dataset = children_table,
+  introduction = paste(
+    "This contingency table summarizes reported reasons that a woman or",
+    "couple may hesitate to have children by education level. Rows are",
+    "five education categories and columns are reasons."
+  ),
+  request = paste(
+    "Compare the relative frequency profiles across education levels,",
+    "highlighting the main differences while distinguishing statistical",
+    "associations from causal explanations."
+  ),
+  interpretation_mode = "comparison",
+  isolate.groups = FALSE,
+  generate = FALSE
+)
+
+children_evidence <- nail_evidence(children_preview)
+cat(substr(nail_prompt(children_preview, print = FALSE), 1, 600), "\n")
+
+# Example 3: build an observed-term table from Rorschach descriptions.
+# Each term is counted at most once per description; the six terms below
+# are observed in the corpus and are not selected by significance.
+data(rorschach, package = "NaileR")
+rorschach_terms <- c("animal", "bat", "black", "butterfly", "color", "red")
+rorschach_tokens <- strsplit(
+  tolower(gsub("[^a-z]+", " ", rorschach$Description)),
+  "\\\\s+"
+)
+rorschach_counts <- vapply(
+  rorschach_terms,
+  function(term) {
+    vapply(rorschach_tokens, function(tokens) as.numeric(term \%in\% tokens), numeric(1))
+  },
+  numeric(nrow(rorschach))
+)
+rorschach_table <- aggregate(
+  rorschach_counts,
+  by = list(Inkblot = rorschach$Inkblot),
+  FUN = sum
+)
+rownames(rorschach_table) <- as.character(rorschach_table$Inkblot)
+rorschach_table$Inkblot <- NULL
+rorschach_table <- rorschach_table[, colSums(rorschach_table) > 0, drop = FALSE]
+
+rorschach_preview <- nail_descfreq(
+  dataset = rorschach_table,
+  introduction = paste(
+    "Participants described ten Rorschach inkblots.",
+    "This contingency table counts six observed descriptive terms",
+    "at most once per description across the ten inkblots."
+  ),
+  request = paste(
+    "Describe the perceptual characteristics associated with each inkblot",
+    "using the retained frequency evidence. Distinguish inkblots based on",
+    "their descriptions without inferring personality or causal mechanisms."
+  ),
+  proba = 0.05,
+  interpretation_mode = "comparison",
+  isolate.groups = FALSE,
+  generate = FALSE
+)
+rorschach_evidence <- nail_evidence(rorschach_preview)
+cat(substr(nail_prompt(rorschach_preview, print = FALSE), 1, 600), "\n")
+
+# Optional Gemini generation: one comparison response for Children.
+# This opt-in block requires a user-managed GEMINI_API_KEY.
+\dontrun{
+children_gemini <- nail_descfreq(
+  dataset = children_table,
+  introduction = paste(
+    "The table records reasons for hesitating to have children",
+    "across five education levels."
+  ),
+  request = paste(
+    "Compare the retained frequency evidence across education levels.",
+    "Distinguish associations from causal explanations."
+  ),
+  interpretation_mode = "comparison", isolate.groups = FALSE,
+  provider = "gemini", model = "gemini-2.5-flash", generate = TRUE
+)
+nail_evidence(children_gemini)
+nail_prompt(children_gemini, print = FALSE)
+nail_response(children_gemini, print = FALSE)
+}
+
+}
+\seealso{
+\code{\link[FactoMineR:desfreq]{FactoMineR::descfreq()}}, \code{\link[=nail_evidence]{nail_evidence()}}, \code{\link[=nail_prompt]{nail_prompt()}},
+\code{\link[=nail_prompt_blocks]{nail_prompt_blocks()}}, \code{\link[=nail_response]{nail_response()}}, \code{\link[=nail_descfreq_default_blocks]{nail_descfreq_default_blocks()}}
 }

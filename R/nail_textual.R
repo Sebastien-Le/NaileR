@@ -180,11 +180,7 @@ build_guide_textual <- function(sample.pct = 1,
       "## How to Read the Data",
       paste0("The data below contains raw ", text_plural, " grouped by category."),
       "Each bullet point corresponds to one individual textual contribution.",
-      if (sample.pct < 1) {
-        paste0("Only a sample of the available texts is shown for each group (sample.pct = ", sample.pct, ").")
-      } else {
-        "All available non-empty texts are shown for each group."
-      },
+      paste0("The number of ", text_plural, " provided for each group is stated with that group's evidence."),
       "Your task is to synthesize what characterizes each group based only on these texts.",
       sep = "\n"
     ))
@@ -194,11 +190,7 @@ build_guide_textual <- function(sample.pct = 1,
     "## How to Read the Data",
     paste0("The data below contains raw ", text_plural, " grouped by category."),
     "Each bullet point corresponds to one individual textual contribution.",
-    if (sample.pct < 1) {
-      paste0("Only a sample of the available non-empty texts is shown for each group (sample.pct = ", sample.pct, ").")
-    } else {
-      "All available non-empty texts are shown for each group."
-    },
+    paste0("The number of ", text_plural, " provided for each group is stated with that group's evidence."),
     "The texts are raw observations and may contain redundancy, variability in phrasing, and unequal levels of detail.",
     "Your task is to synthesize what characterizes each group from these texts without inventing information that is not supported by the corpus.",
     "When the evidence is mixed, partial, or weak, say so explicitly.",
@@ -296,22 +288,19 @@ get_sentences_textual <- function(dataset, num.var, num.text, sample.pct = 1,
     corpus <- .extract_nonempty_texts(group_df[[text_name]])
 
     if (length(corpus) == 0) {
-      ppts[[grp_name]] <- "This group has **no textual responses** to display."
+      ppts[[grp_name]] <- paste0(
+        "Number of ",
+        .text_unit_word(text_role, plural = TRUE),
+        " provided: 0."
+      )
       next
     }
 
-    total_responses <- length(corpus)
     corpus_sampled <- .sample_group_corpus(corpus, sample.pct = sample.pct, seed = seed)
 
-    header <- if (sample.pct < 1) {
-      glue::glue(
-        "Showing a sample of **{length(corpus_sampled)}** out of **{total_responses}** total {text_role} for this group:"
-      )
-    } else {
-      glue::glue(
-        "Showing all **{total_responses}** {text_role} for this group:"
-      )
-    }
+    header <- glue::glue(
+      "Number of {text_role} provided: {length(corpus_sampled)}."
+    )
 
     corpus_md <- glue::glue_collapse(glue::glue("* {corpus_sampled}"), sep = "\n")
     ppts[[grp_name]] <- paste(header, corpus_md, sep = "\n\n")
@@ -387,89 +376,348 @@ get_prompt_textual <- function(dataset, num.var, num.text,
 # Main textual function
 # ---------------------------------------------------------------------------
 
-#' Interpret grouped open-ended textual responses
+#' Explore and compare open-ended responses
 #'
-#' Build complete mechanical textual evidence, select the subset shown to the
-#' language model, and interpret each group independently before any future
-#' cross-group synthesis.
-#'
-#' @param dataset A data frame containing at least one grouping variable
-#'   and one textual variable.
-#' @param num.var Index of the grouping variable.
-#' @param num.text Index of the textual variable.
-#' @param introduction Study context included in every local LLM prompt.
-#'   A generic default is used when `NULL`.
-#' @param request Analytical request included in every local LLM prompt.
-#'   A generic textual-profiling request is used when `NULL`.
-#' @param conclusion Output instruction appended to every local LLM prompt.
-#'   When `NULL`, NaileR requests the canonical structured textual profile.
-#'   A custom value is preserved for backward compatibility; if its output
-#'   format is incompatible with the canonical parser, `textual_profiles`
-#'   may report `status = "parse_failed"` while preserving the raw response.
-#' @param model Model name for the selected provider (`"llama3"` by default
-#'   for Ollama).
-#' @param provider LLM backend to use for generation. Use `"ollama"` for a
-#'   local Ollama model or `"gemini"` for Google Gemini via `GEMINI_API_KEY`.
-#' @param isolate.groups Logical. Interpretation is always local-first, one
-#'   group at a time. If `TRUE`, return the local prompts/results as a named
-#'   list. If `FALSE`, preserve the historical outer return shape by combining
-#'   the independent local prompts/results. No global comparative synthesis is
-#'   performed at this stage.
-#' @param sample.pct Proportion of non-empty texts shown to the LLM within
-#'   each group. This affects only `interpretation_input`; the complete
-#'   `textual_evidence` object is invariant to this option.
-#' @param seed Optional seed used to sample texts reproducibly without
-#'   altering the user's RNG state.
-#' @param prompt_style Either `"detailed"` or `"compact"`.
-#' @param text_role Either `"responses"`, `"comments"`, or `"verbatims"`.
-#' @param generate Logical. If `FALSE`, return prompt(s) only. If `TRUE`,
-#'   generate one independent LLM response per group.
-#' @param ... Additional provider-specific generation arguments passed to the
-#'   selected LLM backend.
-#'
+#' `nail_textual()` helps you understand what people say in open-ended responses, comments or verbatims. It keeps track of the original texts, chooses which ones to show to a language model (LLM), and prepares an optional written interpretation. You can describe each group on its own or compare several groups in one response. The LLM interprets the texts; it does not turn them into statistical measurements or verify that its interpretation is correct.
+#' @param dataset Data frame containing one group column and one column of written responses.
+#' @param num.var Column number identifying the groups.
+#' @param num.text Column number containing the written responses.
+#' @param introduction Study context given to the LLM. A generic introduction is used when `NULL`.
+#' @param request The question you want the LLM to answer. A default is used when `NULL`.
+#' @param conclusion Instructions for the final answer. By default, NaileR requests a structured profile; custom formatting may prevent automatic parsing.
+#' @param isolate.groups `TRUE` (default): one prompt per group; `FALSE`: one joint comparison prompt.
+#' @param text_role The term used to refer to the texts: `"responses"`, `"comments"` or `"verbatims"`.
+#' @param sample.pct Share of non-empty comments selected **within each group**, greater than `0` and at most `1`. This does not change the full text record.
+#' @param seed Optional random seed used to reproduce the selection of comments without changing the session’s global random-number state.
+#' @param prompt_style `"detailed"` (default) or `"compact"` instructions. The selected texts remain the same.
+#' @param default_blocks Optional instruction blocks to include: `"reading"`, `"interpretation"`, `"local_task"`. All three are enabled by default; required blocks remain.
+#' @param prompt_overrides Advanced named list replacing the whole `reading` and/or `interpretation` block, when enabled in `default_blocks`. Replacements do not automatically keep scientific cautions.
+#' @param provider LLM provider: `"ollama"` (default) or `"gemini"`.
+#' @param model LLM model. When omitted, the provider default is `"llama3"` for Ollama or `"gemini-2.5-flash"` for Gemini. An explicit name is respected.
+#' @param generate `FALSE` (default): prepare prompts only; `TRUE`: request an LLM interpretation.
+#' @param ... Additional provider-specific options. Unknown or incompatible options cause an error, even in preview mode.
 #' @details
-#' `textual_evidence` is produced mechanically from the complete dataset before
-#' any sampling or LLM call. It contains an exact text registry with stable text
-#' IDs plus group-level coverage and volume metrics.
+#' ## What it does
 #'
-#' `interpretation_input` records the exact subset of text IDs shown to the LLM
-#' and its interpretation coverage. Sampling never changes `textual_evidence`.
+#' Start with a data frame containing **one column that identifies groups** and **one column of written responses**. Each row represents an observation or response. The groups might be consumer categories, products or survey segments. To study a single collection of comments, use a grouping column with one common value, as shown in the Distinction example.
 #'
-#' With the default output instruction, each local LLM response is parsed into
-#' `textual_profiles`, which contains the core textual profile, dominant themes,
-#' within-group coherence (`strong`, `moderate`, `mixed`, or `weak`), internal
-#' diversity, and IDs of representative or tension texts. Referenced IDs must
-#' exist in the subset actually shown to the LLM.
+#' NaileR first records all usable texts in `textual_evidence`, together with text IDs, their source rows, and basic information about the number and length of responses in each group. It then prepares `interpretation_input`: the texts selected for the LLM. These two steps happen in R, before any LLM call. **No statistical test of differences between groups is performed by this function.**
 #'
-#' Every successful return carries `textual_evidence`, `interpretation_input`,
-#' `local_prompts`, `textual_profiles`, `textual_settings`,
-#' `textual_data_summary` (historical compatibility view), and canonical
-#' `llm_io` attributes.
+#' ## Describe groups separately or compare them?
 #'
-#' @return When `generate = FALSE`, a character local-first preview when
-#'   `isolate.groups = FALSE`, or the exact named local prompts when
-#'   `isolate.groups = TRUE`. When `generate = TRUE`, a combined data frame
-#'   when `isolate.groups = FALSE`, or the named local backend results when
-#'   `isolate.groups = TRUE`. Canonical mechanical and semantic artifacts are
-#'   attached as attributes in all cases.
+#' - `isolate.groups = TRUE` (the default): prepare **one prompt per group**. The LLM can describe recurring ideas, different opinions and tensions within each group independently.
+#' - `isolate.groups = FALSE`: prepare **one joint prompt** containing selected texts from all groups. The LLM can discuss similarities and differences between the groups in a single interpretation. This is a true joint request, **not** a summary made from several separate responses.
 #'
+#' The choice affects how the LLM reads the texts, not the original text records. If the data contain only one effective group, joint mode describes that group without inventing comparisons.
+#'
+#' ## What can the LLM say about the comments?
+#'
+#' A useful interpretation brings out **recurring themes**, less common viewpoints, contradictions and differences in how people express an idea. It should distinguish what respondents **said** from assumptions about their motives or behavior. For example, comments about an environmentally friendly practice do not prove that respondents actually practice it.
+#'
+#' The model may suggest a coherent description and identify representative text IDs. With the default final instructions, NaileR attempts to organize the response into `textual_profiles`, including themes, variation within the group and references to texts shown to the model. These summaries remain **interpretations to review**, not statistically established findings. A response can also fail to match the expected structure; the raw response is then retained for inspection.
+#'
+#' ## How many comments does the LLM read?
+#'
+#' - `sample.pct` sets the proportion of **non-empty comments selected within each group**. Use `1` (the default) to include all usable comments. Values must be greater than `0` and at most `1`.
+#' - `seed` helps reproduce the same selection when only some comments are used. Sampling is done in R without changing the caller's global random-number state.
+#'
+#' Sampling affects only the texts sent to the model. The complete `textual_evidence` remains unchanged. **A summary based on a sample should not be presented as an exhaustive account of all comments.**
+#'
+#' ## Tell the LLM how to read the comments
+#'
+#' - `introduction`: describe the study, the question asked to respondents and any important context.
+#' - `request`: explain what you want to understand, such as recurring ideas within groups or contrasts between groups.
+#' - `conclusion`: say what kind of answer you expect. The default asks for a structured profile. A custom answer format may prevent NaileR from parsing the output into `textual_profiles`, even if the raw response is available.
+#' - `text_role`: choose the word used in the prompt: `"responses"` (default), `"comments"` or `"verbatims"`. This changes the wording, not the texts.
+#' - `prompt_style`: choose `"detailed"` (default) or `"compact"` instructions. It changes the guidance to the LLM, not which texts are selected.
+#'
+#' For more control, `default_blocks` selects the optional instruction blocks `reading`, `interpretation` and `local_task`; all three are included by default. `prompt_overrides` can **replace** the complete `reading` and/or `interpretation` block, but only when that block is enabled. Replacing instructions can remove useful safeguards. To add a sentence without losing them, start with [nail_textual_default_blocks()] and extend its text.
+#'
+#' The texts, their IDs and the required task/output structure stay managed by NaileR; these arguments do not rewrite the original responses. If you send comments to an external provider, check that sharing the content is appropriate for your study.
+#'
+#' ## Preview before generating
+#'
+#' `generate = FALSE` (the default) prepares prompts **without contacting an LLM**. Use [nail_evidence()] to see the registered comments and [nail_prompt()] to inspect the exact prompts. With `generate = TRUE`, NaileR requests one response per group in isolated mode, or one response in joint mode. Use [nail_response()] to inspect the raw response afterward. In joint mode, the active prompt and response can be accessed with `select = "portfolio"`.
+#' @return With `generate = FALSE`, `nail_textual()` returns **named prompts for the groups** when `isolate.groups = TRUE`, or **one joint prompt** when `FALSE`. With `generate = TRUE`, it returns the corresponding LLM backend results: one per group or one joint result.
+#'
+#' In either case, useful details are stored as **attributes** of the result, rather than ordinary `$` fields:
+#'
+#' - `textual_evidence`: the complete set of registered usable texts, text IDs, source rows and group information.
+#' - `interpretation_input`: which texts were selected for each group and the coverage of that selection.
+#' - `textual_prompt_blocks` and `local_prompts`: the prompt instructions and locally prepared prompts.
+#' - `textual_profiles`: structured interpretations or their status, one per group in isolated mode or one explicitly joint profile in comparative mode.
+#' - `textual_settings`: the options used for preparing and generating interpretations.
+#' - `textual_data_summary`: an older compatibility view.
+#' - `llm_io`: the exact active prompts and raw responses, when generated.
+#'
+#' Use [nail_evidence()] to inspect texts, [nail_prompt()] to inspect the prompt, [nail_prompt_blocks()] to inspect its instructions, and [nail_response()] after generation. In joint mode, `select = "portfolio"` identifies the comparative prompt and response.
+#' @seealso [nail_textual_prep()], [nail_textual_default_blocks()], [nail_textual_contextualized()], [nail_catdes_textual()], [nail_evidence()], [nail_prompt()], [nail_prompt_blocks()], [nail_response()]
 #' @export
+#' @examples
+#' ## 1. Fabric: inspect comments for one fabric category
+#' # Question: what do respondents say about fabric category A?
+#' data(fabric, package = "NaileR")
+#' fabric_A <- fabric[fabric$Fabric == "A", , drop = FALSE]
+#' fabric_introduction <- paste(
+#'   "This dataset contains short comments about fabric category A.",
+#'   "Class is the grouping variable; the comments are textual responses",
+#'   "and are not quantitative measurements."
+#' )
+#' fabric_request <- paste(
+#'   "Describe recurring points in the comments within each Class group for",
+#'   "fabric category A. Preserve variation between respondents and do not",
+#'   "infer causes or behaviour."
+#' )
+#'
+#' textual_preview <- nail_textual(
+#'   dataset = fabric_A,
+#'   num.var = 4,
+#'   num.text = 3,
+#'   introduction = fabric_introduction,
+#'   request = fabric_request,
+#'   isolate.groups = TRUE,
+#'   sample.pct = 1,
+#'   seed = 123,
+#'   text_role = "responses",
+#'   generate = FALSE
+#' )
+#'
+#' textual_evidence <- nail_evidence(textual_preview)
+#' textual_prompts <- nail_prompt(textual_preview, print = FALSE)
+#' textual_evidence
+#' textual_prompts
+#'
+#' # The evidence keeps the registered text IDs and source rows. The prompts
+#' # use the selected comments; they do not turn comments into measurements.
+#'
+#' # Optional semantic customization replaces complete instruction blocks.
+#' textual_defaults <- nail_textual_default_blocks(
+#'   prompt_style = "detailed",
+#'   text_role = "responses"
+#' )
+#' textual_custom <- nail_textual(
+#'   dataset = fabric_A,
+#'   num.var = 4,
+#'   num.text = 3,
+#'   prompt_overrides = list(
+#'     interpretation = paste(
+#'       textual_defaults$interpretation,
+#'       "Pay special attention to minority viewpoints.",
+#'       sep = "\n\n"
+#'     )
+#'   ),
+#'   generate = FALSE
+#' )
+#' nail_prompt_blocks(textual_custom, select = "interpretation")
+#'
+#' ## 2. Fabric: compare comments across Class categories
+#' fabric_joint_introduction <- paste(
+#'   "This dataset contains short comments about ten fabric types.",
+#'   "Class is the grouping variable with two categories, 0 and 1."
+#' )
+#' fabric_joint_request <- paste(
+#'   "Compare the comments associated with Class 0 and Class 1.",
+#'   "Which similarities and differences appear in these two groups?",
+#'   "Do not infer causes or behaviour from the comments."
+#' )
+#' textual_joint <- nail_textual(
+#'   dataset = fabric,
+#'   num.var = 4,
+#'   num.text = 3,
+#'   introduction = fabric_joint_introduction,
+#'   request = fabric_joint_request,
+#'   isolate.groups = FALSE,
+#'   sample.pct = 1,
+#'   seed = 123,
+#'   text_role = "responses",
+#'   generate = FALSE
+#' )
+#' nail_evidence(textual_joint)
+#' nail_prompt(textual_joint, print = FALSE)
+#' # The joint option summarizes the same selected comments in one prompt.
+#'
+#' ## 3. Car Alone: perceived benefits and constraints of individual car use.
+#' data(car_alone, package = "NaileR")
+#' car_alone_preview <- nail_textual(
+#'   dataset = car_alone,
+#'   num.var = 1,
+#'   num.text = 2,
+#'   introduction = paste(
+#'     "This survey records perceived benefits and constraints of using a car alone.",
+#'     "The four groups combine declared car use with whether sharing is perceived as restrictive."
+#'   ),
+#'   request = paste(
+#'     "Summarize what respondents literally express about the benefits and constraints",
+#'     "of car use, preserving differences between the four groups without inferring behaviour."
+#'   ),
+#'   isolate.groups = TRUE,
+#'   sample.pct = 0.5,
+#'   seed = 20261027,
+#'   text_role = "comments",
+#'   generate = FALSE
+#' )
+#' nail_evidence(car_alone_preview)
+#' nail_prompt(car_alone_preview, select = "I take my car alone, and sharing it is for me restrictive",
+#'             print = FALSE)
+#'
+#' # Atomic Habits: responses about giving up air travel and three constructed groups.
+#' data(atomic_habit_clust, package = "NaileR")
+#' atomic_plane <- atomic_habit_clust[
+#'   !is.na(atomic_habit_clust$never_plane_text) &
+#'     atomic_habit_clust$never_plane_text != "THAT",
+#'   c(32, 51),
+#'   drop = FALSE
+#' ]
+#' atomic_preview <- nail_textual(
+#'   dataset = atomic_plane,
+#'   num.var = 2,
+#'   num.text = 1,
+#'   introduction = paste(
+#'     "The survey asks respondents what benefits and constraints they associate",
+#'     "with giving up air travel. The historical value 'THAT' is excluded because",
+#'     "it is not a textual response."
+#'   ),
+#'   request = paste(
+#'     "Describe the distinct ways in which the three constructed groups discuss",
+#'     "reducing air travel. Keep perceived capacity distinct from felt constraint."
+#'   ),
+#'   isolate.groups = TRUE,
+#'   text_role = "responses",
+#'   generate = FALSE
+#' )
+#' nail_evidence(atomic_preview)
+#' nail_prompt(atomic_preview, select = "1", print = FALSE)
+#'
+#' # Rorschach: ten local prompts for the ten inkblots in panel A.
+#' data(rorschach, package = "NaileR")
+#' rorschach_A <- droplevels(rorschach[rorschach$Panel == "A", , drop = FALSE])
+#' rorschach_preview <- nail_textual(
+#'   dataset = rorschach_A,
+#'   num.var = 2,
+#'   num.text = 5,
+#'   introduction = paste(
+#'     "Participants described ten Rorschach inkblots in panel A.",
+#'     "The prompts summarize the recorded descriptions without treating them as diagnoses."
+#'   ),
+#'   request = paste(
+#'     "Describe recurring perceptions associated with each inkblot, preserving",
+#'     "variation and avoiding psychological or causal claims."
+#'   ),
+#'   isolate.groups = TRUE,
+#'   text_role = "responses",
+#'   generate = FALSE
+#' )
+#' nail_evidence(rorschach_preview)
+#' length(nail_prompt(rorschach_preview, print = FALSE))
+#'
+#' # Distinction: one global profile from 1,225 translated comments on food quality.
+#' data(distinction, package = "NaileR")
+#' distinction_text <- data.frame(
+#'   respondent_scope = factor("All respondents"),
+#'   quality_food_open = distinction$quality_food_open,
+#'   check.names = FALSE
+#' )
+#' distinction_preview <- nail_textual(
+#'   dataset = distinction_text,
+#'   num.var = 1,
+#'   num.text = 2,
+#'   introduction = paste(
+#'     "This survey includes one open question about what respondents mean by",
+#'     "food quality. The English comments are translations of the original survey",
+#'     "responses and are analysed as textual material, not as quantitative scores."
+#'   ),
+#'   request = paste(
+#'     "Describe the diversity of representations of food quality in the complete",
+#'     "corpus. Preserve tensions and minority views, and do not treat a sampled",
+#'     "preview as an exhaustive account."
+#'   ),
+#'   isolate.groups = FALSE,
+#'   sample.pct = 1,
+#'   seed = 20261027,
+#'   text_role = "comments",
+#'   generate = FALSE
+#' )
+#' nail_evidence(distinction_preview)
+#' cat(substr(nail_prompt(distinction_preview, print = FALSE), 1, 600), "\n")
+#'
+#' # Distinction: a reproducible comparative preview across education categories.
+#' distinction_education_preview <- nail_textual(
+#'   dataset = distinction,
+#'   num.var = 4,
+#'   num.text = 105,
+#'   introduction = paste(
+#'     "The same food-quality question is compared descriptively across the",
+#'     "six observed education categories in the survey."
+#'   ),
+#'   request = paste(
+#'     "Summarize how the food-quality representations expressed in the comments",
+#'     "vary across education categories. Do not infer education effects or causality."
+#'   ),
+#'   isolate.groups = FALSE,
+#'   sample.pct = 0.1,
+#'   seed = 20261027,
+#'   text_role = "comments",
+#'   generate = FALSE
+#' )
+#' nail_evidence(distinction_education_preview)
+#' cat(substr(
+#'   nail_prompt(distinction_education_preview, print = FALSE),
+#'   1,
+#'   600
+#' ), "\n")
+#'
+#' # Optional Gemini generation: one local request per Fabric group.
+#' # This opt-in block requires a user-managed GEMINI_API_KEY and may make
+#' # multiple external requests. A parsed profile is not scientific validation.
+#' \dontrun{
+#' fabric_gemini <- nail_textual(
+#'   dataset = fabric_A,
+#'   num.var = 4,
+#'   num.text = 3,
+#'   isolate.groups = TRUE,
+#'   sample.pct = 1,
+#'   seed = 123,
+#'   text_role = "responses",
+#'   provider = "gemini",
+#'   model = "gemini-2.5-flash",
+#'   generate = TRUE
+#' )
+#' nail_evidence(fabric_gemini)
+#' fabric_group <- names(nail_evidence(fabric_gemini)$groups)[[1L]]
+#' nail_prompt(fabric_gemini, select = fabric_group, print = FALSE)
+#' nail_response(fabric_gemini, select = fabric_group, print = FALSE)
+#' }
 nail_textual <- function(dataset, num.var, num.text,
                          introduction = NULL,
                          request = NULL,
                          conclusion = NULL,
-                         model = "llama3",
-                         provider = c("ollama", "gemini"),
                          isolate.groups = TRUE,
+                         text_role = c("responses", "comments", "verbatims"),
                          sample.pct = 1,
                          seed = NULL,
                          prompt_style = c("detailed", "compact"),
-                         text_role = c("responses", "comments", "verbatims"),
+                         default_blocks = c(
+                           "reading",
+                           "interpretation",
+                           "local_task"
+                         ),
+                         prompt_overrides = NULL,
+                         provider = c("ollama", "gemini"),
+                         model = "llama3",
                          generate = FALSE,
                          ...) {
+  model_missing <- missing(model)
   prompt_style <- match.arg(prompt_style)
   text_role <- match.arg(text_role)
   provider <- match.arg(provider)
+  model <- .resolve_llm_model(model, provider, model_missing)
+  llm_api_options <- list(...)
+  .validate_llm_api_options(llm_api_options, provider)
+  default_blocks <- .validate_textual_default_blocks(default_blocks)
+  prompt_overrides <- .validate_textual_prompt_overrides(
+    prompt_overrides,
+    default_blocks
+  )
 
   validate_textual_inputs(
     dataset = dataset,
@@ -494,35 +742,81 @@ nail_textual <- function(dataset, num.var, num.text,
     seed = seed
   )
 
+  n_effective_groups <- length(textual_evidence$groups)
+
   if (is.null(introduction)) {
     introduction <- .textual_default_introduction()
   }
 
   if (is.null(request)) {
-    request <- .textual_default_request(
-      prompt_style = prompt_style
-    )
+    request <- if (isTRUE(isolate.groups)) {
+      .textual_default_request(prompt_style = prompt_style)
+    } else {
+      .textual_joint_default_request(
+        prompt_style = prompt_style,
+        n_groups = n_effective_groups
+      )
+    }
   }
 
   canonical_output_requested <- is.null(conclusion)
 
   if (canonical_output_requested) {
-    conclusion <- .textual_canonical_conclusion()
+    conclusion <- .textual_canonical_conclusion(
+      isolate.groups = isolate.groups,
+      n_groups = n_effective_groups
+    )
   }
 
-  local_prompts <- .build_local_textual_prompts(
+  prompt_bundles <- .build_local_textual_prompt_bundles(
     textual_evidence = textual_evidence,
     interpretation_input = interpretation_input,
     introduction = introduction,
     request = request,
     conclusion = conclusion,
     prompt_style = prompt_style,
-    text_role = text_role
+    text_role = text_role,
+    default_blocks = default_blocks,
+    prompt_overrides = prompt_overrides
   )
 
-  combined_prompt_preview <- .combine_local_textual_prompt_preview(
-    local_prompts
+  local_prompts <- lapply(
+    prompt_bundles,
+    function(bundle) bundle$prompt
   )
+  prompt_blocks <- lapply(
+    prompt_bundles,
+    function(bundle) bundle$blocks
+  )
+
+  joint_prompt_bundle <- if (!isTRUE(isolate.groups)) {
+    .build_joint_textual_prompt_bundle(
+      textual_evidence = textual_evidence,
+      interpretation_input = interpretation_input,
+      introduction = introduction,
+      request = request,
+      conclusion = conclusion,
+      prompt_style = prompt_style,
+      text_role = text_role,
+      default_blocks = default_blocks,
+      prompt_overrides = prompt_overrides,
+      n_groups = n_effective_groups
+    )
+  } else {
+    NULL
+  }
+
+  active_prompts <- if (isTRUE(isolate.groups)) {
+    local_prompts
+  } else {
+    list(portfolio = joint_prompt_bundle$prompt)
+  }
+
+  active_prompt_blocks <- if (isTRUE(isolate.groups)) {
+    prompt_blocks
+  } else {
+    list(portfolio = joint_prompt_bundle$blocks)
+  }
 
   textual_data_summary <- .build_textual_compatibility_summary(
     textual_evidence
@@ -538,34 +832,53 @@ nail_textual <- function(dataset, num.var, num.text,
     seed = seed,
     prompt_style = prompt_style,
     text_role = text_role,
+    default_blocks = default_blocks,
     generate = generate,
     provider = provider,
     model = model,
     canonical_output_requested = canonical_output_requested,
-    generation_architecture = "local_first",
-    global_synthesis_performed = FALSE,
+    generation_architecture = if (isTRUE(isolate.groups)) {
+      "local_first"
+    } else {
+      "joint"
+    },
+    global_synthesis_performed = !isTRUE(isolate.groups),
+    active_scope = if (isTRUE(isolate.groups)) "group" else "portfolio",
     llm_calls = if (isTRUE(generate)) {
-      as.integer(n_ready_groups)
+      if (isTRUE(isolate.groups)) {
+        as.integer(n_ready_groups)
+      } else {
+        as.integer(n_ready_groups > 0L)
+      }
     } else {
       0L
     }
   )
 
-  textual_profiles <- .build_textual_profiles(
-    local_results = NULL,
-    local_prompts = local_prompts,
-    interpretation_input = interpretation_input,
-    generated = FALSE
-  )
+  textual_profiles <- if (isTRUE(isolate.groups)) {
+    .build_textual_profiles(
+      local_results = NULL,
+      local_prompts = local_prompts,
+      interpretation_input = interpretation_input,
+      generated = FALSE
+    )
+  } else {
+    .build_joint_textual_profile(
+      result = NULL,
+      prompt = joint_prompt_bundle$prompt,
+      interpretation_input = interpretation_input,
+      generated = FALSE
+    )
+  }
 
   llm_io <- .new_nail_llm_io(
     stage = "interpretation",
-    prompts = local_prompts,
+    prompts = active_prompts,
     responses = NULL,
     metadata = list(
       analysis = "nail_textual",
-      scope = "group",
-      architecture = "local_first"
+      scope = if (isTRUE(isolate.groups)) "group" else "portfolio",
+      architecture = if (isTRUE(isolate.groups)) "local_first" else "joint"
     )
   )
 
@@ -573,13 +886,14 @@ nail_textual <- function(dataset, num.var, num.text,
     result <- if (isTRUE(isolate.groups)) {
       local_prompts
     } else {
-      combined_prompt_preview
+      joint_prompt_bundle$prompt
     }
 
     return(.attach_nail_textual_artifacts(
       result = result,
       textual_evidence = textual_evidence,
       interpretation_input = interpretation_input,
+      prompt_blocks = active_prompt_blocks,
       local_prompts = local_prompts,
       textual_profiles = textual_profiles,
       textual_settings = textual_settings,
@@ -587,8 +901,6 @@ nail_textual <- function(dataset, num.var, num.text,
       llm_io = llm_io
     ))
   }
-
-  llm_api_options <- list(...)
 
   call_llm <- function(prompt) {
     response <- .call_llm_base(
@@ -602,62 +914,77 @@ nail_textual <- function(dataset, num.var, num.text,
     response
   }
 
-  local_results <- stats::setNames(
-    vector("list", length(local_prompts)),
-    names(local_prompts)
-  )
+  local_results <- NULL
+  if (isTRUE(isolate.groups)) {
+    local_results <- stats::setNames(
+      vector("list", length(local_prompts)),
+      names(local_prompts)
+    )
 
-  for (group_name in names(local_prompts)) {
-    input_group <- interpretation_input$groups[[group_name]]
+    for (group_name in names(local_prompts)) {
+      input_group <- interpretation_input$groups[[group_name]]
 
-    local_results[[group_name]] <- if (
-      identical(input_group$status, "ready")
-    ) {
-      call_llm(local_prompts[[group_name]])
+      local_results[[group_name]] <- if (
+        identical(input_group$status, "ready")
+      ) {
+        call_llm(local_prompts[[group_name]])
+      } else {
+        .textual_no_results_data_frame(
+          model = model,
+          prompt = local_prompts[[group_name]],
+          group_name = group_name
+        )
+      }
+    }
+
+    textual_profiles <- .build_textual_profiles(
+      local_results = local_results,
+      local_prompts = local_prompts,
+      interpretation_input = interpretation_input,
+      generated = TRUE
+    )
+  } else {
+    joint_result <- if (n_ready_groups > 0L) {
+      call_llm(joint_prompt_bundle$prompt)
     } else {
       .textual_no_results_data_frame(
         model = model,
-        prompt = local_prompts[[group_name]],
-        group_name = group_name
+        prompt = joint_prompt_bundle$prompt,
+        group_name = "portfolio"
       )
     }
-  }
 
-  textual_profiles <- .build_textual_profiles(
-    local_results = local_results,
-    local_prompts = local_prompts,
-    interpretation_input = interpretation_input,
-    generated = TRUE
-  )
+    local_results <- list(portfolio = joint_result)
+    textual_profiles <- .build_joint_textual_profile(
+      result = joint_result,
+      prompt = joint_prompt_bundle$prompt,
+      interpretation_input = interpretation_input,
+      generated = TRUE
+    )
+  }
 
   llm_io <- .new_nail_llm_io(
     stage = "interpretation",
-    prompts = local_prompts,
-    responses = .textual_llm_responses(
-      local_results,
-      interpretation_input
-    ),
+    prompts = active_prompts,
+    responses = if (isTRUE(isolate.groups)) {
+      .textual_llm_responses(local_results, interpretation_input)
+    } else {
+      list(portfolio = .extract_textual_backend_response(local_results$portfolio))
+    },
     metadata = list(
       analysis = "nail_textual",
-      scope = "group",
-      architecture = "local_first"
+      scope = if (isTRUE(isolate.groups)) "group" else "portfolio",
+      architecture = if (isTRUE(isolate.groups)) "local_first" else "joint"
     )
   )
 
-  result <- if (isTRUE(isolate.groups)) {
-    local_results
-  } else {
-    .combine_local_textual_results(
-      local_results = local_results,
-      combined_prompt = combined_prompt_preview,
-      model = model
-    )
-  }
+  result <- if (isTRUE(isolate.groups)) local_results else local_results$portfolio
 
   .attach_nail_textual_artifacts(
     result = result,
     textual_evidence = textual_evidence,
     interpretation_input = interpretation_input,
+    prompt_blocks = active_prompt_blocks,
     local_prompts = local_prompts,
     textual_profiles = textual_profiles,
     textual_settings = textual_settings,
@@ -939,7 +1266,7 @@ build_request_textual_prep <- function(include_verbatims = TRUE) {
     "[One short expression such as positive / negative / ambivalent / pragmatic / engaged / resigned / mixed]",
     "",
     "Intra-group consistency:",
-    "[Choose exactly one: strong / moderate / mixed / weak]",
+    "[Describe the main patterns connecting the group's characteristics and any tensions or distinct themes. Do not force a single interpretation.]",
     "",
     "Injectable summary:",
     "[One short sentence reusable later in a contextualized cross-group interpretation.]"
@@ -1156,32 +1483,52 @@ parse_textual_prep_response <- function(text, include_verbatims = TRUE) {
 #' This function reuses `nail_textual()` in isolated mode with a dedicated prompt
 #' designed to create short, structured, reusable textual summaries for each group.
 #' In V2, it can also attach representative verbatims selected mechanically.
+#' It is a preparation route for later contextualization rather than the
+#' canonical `nail_textual()` evidence object.
 #'
-#' @param dataset A data frame.
+#' @param dataset A data frame containing a grouping and a textual variable.
 #' @param num.var Index of the grouping variable.
 #' @param num.text Index of the textual variable.
-#' @param model LLM model name for the selected provider.
+#' @param model LLM model name for the selected provider. When omitted, the
+#'   validated provider default is used: `"llama3"` for Ollama and
+#'   `"gemini-2.5-flash"` for Gemini. An explicit model is always respected.
 #' @param provider LLM backend to use for generation. Use `"ollama"` for a local Ollama model or `"gemini"` for Google Gemini via `GEMINI_API_KEY`.
 #' @param sample.pct Proportion of non-empty texts retained per group.
 #' @param seed Optional seed used to sample texts reproducibly without altering the user's RNG state.
 #' @param language Language used for basic stopword filtering in notable expressions (`"en"`, `"fr"`, or `"none"`).
-#' @param prompt_style Either `"detailed"` or `"compact"`.
-#' @param text_role Either `"responses"`, `"comments"`, or `"verbatims"`.
+#' @param prompt_style Either `"detailed"` (default) or `"compact"`.
+#' @param text_role Either `"responses"` (default), `"comments"`, or
+#'   `"verbatims"`.
 #' @param include_verbatims_in_prompt Logical; whether to ask the LLM for brief verbatim cues.
 #' @param attach_selected_verbatims Logical; whether to attach mechanically selected representative verbatims.
 #' @param n_central_verbatims Number of central verbatims to attach per group.
 #' @param n_tension_verbatims Number of tension verbatims to attach per group.
 #' @param max_verbatim_chars Maximum number of characters per attached verbatim.
-#' @param generate Logical; if FALSE returns prompts only.
-#' @param ... Additional provider-specific generation arguments passed to the selected LLM backend.
+#' @param generate Logical; if `FALSE` returns prompts only. If `TRUE`, calls
+#' the provider once per group and parses the structured response.
+#' @param ... Additional provider-specific generation arguments passed to the
+#'   selected LLM backend. Unknown or provider-incompatible options are
+#'   rejected before a preview or generation.
 #'
-#' @return If `generate = FALSE`, a named list of prompts.
-#' If `generate = TRUE`, a named list with:
-#' - `prompt`
-#' - `response`
-#' - `parsed`
-#' - `selected_verbatims`
-#' - `notable_expressions`
+#' @return If `generate = FALSE`, a named list of prompts. If `generate = TRUE`,
+#' a named list with `prompt`, `response`, `parsed`, `selected_verbatims`, and
+#' `notable_expressions` for each group. The result is not the canonical
+#' `nail_textual()` object and does not expose its full evidence accessor
+#' contract.
+#'
+#' @seealso [nail_textual()], [nail_textual_contextualized()],
+#'   [nail_catdes_textual()]
+#'
+#' @examples
+#' data(fabric, package = "NaileR")
+#' fabric_A <- droplevels(fabric[fabric$Fabric == "A", , drop = FALSE])
+#' prep_prompts <- nail_textual_prep(
+#'   fabric_A,
+#'   num.var = 4,
+#'   num.text = 3,
+#'   generate = FALSE
+#' )
+#' names(prep_prompts)
 #'
 #' @export
 nail_textual_prep <- function(dataset, num.var, num.text,
@@ -1199,10 +1546,14 @@ nail_textual_prep <- function(dataset, num.var, num.text,
                               max_verbatim_chars = 220,
                               generate = FALSE,
                               ...) {
+  model_missing <- missing(model)
   prompt_style <- match.arg(prompt_style)
   text_role <- match.arg(text_role)
   language <- match.arg(language)
   provider <- match.arg(provider)
+  model <- .resolve_llm_model(model, provider, model_missing)
+  llm_api_options <- list(...)
+  .validate_llm_api_options(llm_api_options, provider)
   intro <- paste(
     "The texts below come from one specific group.",
     "The goal is to summarize this group's textual profile in a short structured format that can later be reused in a broader contextualized interpretation."

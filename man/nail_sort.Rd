@@ -66,6 +66,17 @@ This function uses a while loop to ensure that the LLM gives the right number of
 library(NaileR)
 data(beard_wide)
 
+# First build the prompts without contacting the backend.
+sort_preview <- nail_sort(
+  beard_wide[, 1:2, drop = FALSE],
+  nb.clusters = 3,
+  generate = FALSE
+)
+length(sort_preview$prompts)
+cat(substr(sort_preview$prompts[[1L]], 1, 300), "\n")
+
+# A real clustering call is an opt-in operation.
+
 intro_beard <- "As a barber, you make
 recommendations based on consumers comments.
 Examples of consumers descriptions of beards

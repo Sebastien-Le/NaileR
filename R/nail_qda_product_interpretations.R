@@ -3,48 +3,57 @@
 # ===========================================================================
 
 .build_qda_product_interpretation_instruction <- function(
-    product_knowledge = c("known", "unknown")) {
+    product_knowledge = c("known", "unknown"),
+    evidence_status = NULL) {
   product_knowledge <- match.arg(product_knowledge)
 
-  name_rule <- if (identical(product_knowledge, "known")) {
-    "descriptive_name: none"
-  } else {
-    paste(
-      "descriptive_name: <a short sensory name if justified;",
-      "otherwise none>"
+  evidence_status <- as.character(evidence_status)
+  evidence_status <- evidence_status[
+    !is.na(evidence_status) & nzchar(evidence_status)
+  ]
+
+  absence_instructions <- character(0)
+  if (any(evidence_status != "ready")) {
+    absence_instructions <- c(
+      "For an item whose evidence section says that no sensory characteristics are provided, do not create an evidence-grounded sensory interpretation or infer a sensory profile from absent information.",
+      "Preserve the exact item label and write `none` for core_profile, dominant_configuration, secondary_configuration, distinctive_interpretation, and descriptive_name.",
+      "This is a valid scientific abstention, not a parsing failure. Do not invent sensory attributes or a distinctive interpretation."
     )
   }
 
-  paste(
-    "## Reusable product interpretation metadata",
-    "After the visible answer, append one HTML comment block for each product or stimulus discussed in the evidence.",
-    "These comment blocks are for downstream reuse and are not part of the visible report.",
+  metadata_fields <- if (length(absence_instructions) > 0L) {
+    c(
+      "core_profile: <one concise evidence-grounded sensory synthesis; write none when no sensory characteristics are provided>",
+      "dominant_configuration: <2 to 5 evidence-grounded sensory descriptors or short phrases separated by semicolons; write none when no sensory characteristics are provided>",
+      "secondary_configuration: <secondary evidence-grounded descriptors or short phrases separated by semicolons; write none if absent or if no sensory characteristics are provided>",
+      "distinctive_interpretation: <one concise strictly sensory statement of what distinguishes this item relative to the evaluated set; write none when no sensory characteristics are provided>",
+      "descriptive_name: <short evidence-grounded descriptive name; write none if no descriptive name is requested, no defensible name can be proposed, or no sensory characteristics are provided>"
+    )
+  } else {
+    c(
+      "core_profile: <one concise evidence-grounded sensory synthesis>",
+      "dominant_configuration: <2 to 5 evidence-grounded sensory descriptors or short phrases separated by semicolons>",
+      "secondary_configuration: <secondary evidence-grounded descriptors or short phrases separated by semicolons; write none if absent>",
+      "distinctive_interpretation: <one concise strictly sensory statement of what distinguishes this item relative to the evaluated set>",
+      "descriptive_name: <short evidence-grounded descriptive name; write none only if no descriptive name is requested or no defensible name can be proposed>"
+    )
+  }
+
+  lines <- c(
+    "After the visible answer, append exactly one reusable HTML comment block for each product or stimulus represented in the evidence.",
+    "The block is for downstream reuse and is not part of the visible report.",
     "Use the exact product/stimulus label shown in the evidence.",
-    "Base every field only on the sensory evidence displayed in this prompt.",
-    "",
-    "STRICT GROUNDING RULES FOR THE REUSABLE BLOCK:",
-    "- Remain strictly sensory and descriptive.",
-    "- Preserve the direction of every displayed fact. HIGHER means more of that named attribute; LOWER means less of that named attribute.",
-    "- Do not turn a LOWER attribute into a positive presence of that attribute. For example, Sticky LOWER must not become 'sticky texture'.",
-    "- Do not change the technical meaning of an attribute. For example, a sensory attribute named Melting must not be rewritten as physical 'melting point'.",
-    "- Do not infer an opposite attribute that was not measured. LOWER Sweetness means less sweet, not necessarily bitter; LOWER Sticky does not imply smooth.",
-    "- Do not introduce unsupported sensory descriptors such as velvety, creamy, tangy, rich, intense, or smooth unless they are directly supported by displayed evidence.",
-    "- Do not use evaluative, hedonic, marketing, or positioning language such as indulgent, premium, appealing, bold, unique offering, experience, desirable, or high quality.",
-    "- The distinctive_interpretation field must describe sensory distinctiveness relative to the evaluated set only.",
-    "- When a synthesis cannot be stated without adding unsupported meaning, stay close to the measured sensory attributes.",
+    "Populate the fields consistently with the visible interpretation grounded in the evidence displayed in this prompt.",
     "",
     "<!-- NAILER_PRODUCT_INTERPRETATION",
     "product: <exact label>",
-    "core_profile: <one concise evidence-grounded sensory synthesis>",
-    "dominant_configuration: <2 to 5 evidence-grounded sensory descriptors or short phrases separated by semicolons>",
-    "secondary_configuration: <secondary evidence-grounded descriptors or short phrases separated by semicolons; write none if absent>",
-    "distinctive_interpretation: <one concise strictly sensory statement of what distinguishes this item relative to the evaluated set>",
-    name_rule,
+    metadata_fields,
     "END_NAILER_PRODUCT_INTERPRETATION -->",
     "",
-    "Repeat the complete comment block once for every product/stimulus represented in the answer.",
-    sep = "\n"
+    "Repeat the complete comment block once for every product/stimulus represented in the answer."
   )
+
+  paste(c(lines, absence_instructions), collapse = "\n")
 }
 
 
@@ -66,11 +75,37 @@
 }
 
 
-.qda_split_interpretation_terms <- function(x) {
+.qda_is_absence_value <- function(x) {
   value <- .qda_clean_interpretation_value(x)
 
-  if (is.na(value) ||
-      tolower(value) %in% c("none", "na", "n/a", "not applicable")) {
+  is.na(value) || tolower(value) %in% c(
+    "none",
+    "na",
+    "n/a",
+    "not applicable",
+    "insufficient_evidence",
+    "insufficient evidence",
+    "no evidence",
+    "not available"
+  )
+}
+
+
+.qda_normalize_interpretation_value <- function(x) {
+  value <- .qda_clean_interpretation_value(x)
+
+  if (.qda_is_absence_value(value)) {
+    return(NA_character_)
+  }
+
+  value
+}
+
+
+.qda_split_interpretation_terms <- function(x) {
+  value <- .qda_normalize_interpretation_value(x)
+
+  if (is.na(value)) {
     return(character(0))
   }
 
@@ -150,9 +185,11 @@
     block,
     "product"
   )
-  core_profile <- .qda_extract_interpretation_field(
-    block,
-    "core_profile"
+  core_profile <- .qda_normalize_interpretation_value(
+    .qda_extract_interpretation_field(
+      block,
+      "core_profile"
+    )
   )
   dominant_raw <- .qda_extract_interpretation_field(
     block,
@@ -162,20 +199,18 @@
     block,
     "secondary_configuration"
   )
-  distinctive_interpretation <- .qda_extract_interpretation_field(
-    block,
-    "distinctive_interpretation"
+  distinctive_interpretation <- .qda_normalize_interpretation_value(
+    .qda_extract_interpretation_field(
+      block,
+      "distinctive_interpretation"
+    )
   )
-  descriptive_name <- .qda_extract_interpretation_field(
-    block,
-    "descriptive_name"
+  descriptive_name <- .qda_normalize_interpretation_value(
+    .qda_extract_interpretation_field(
+      block,
+      "descriptive_name"
+    )
   )
-
-  if (!is.na(descriptive_name) &&
-      tolower(descriptive_name) %in%
-        c("none", "na", "n/a", "not applicable")) {
-    descriptive_name <- NA_character_
-  }
 
   list(
     product = product,
@@ -219,11 +254,14 @@
 .qda_empty_product_interpretation <- function(product_name,
                                               status,
                                               evidence_ids,
-                                              response_key = NA_character_) {
+                                              response_key = NA_character_,
+                                              evidence_status = NA_character_,
+                                              raw_block = NA_character_) {
   list(
     product = product_name,
     status = status,
     source = "llm_pass1",
+    evidence_status = evidence_status,
     core_profile = NA_character_,
     dominant_configuration = character(0),
     secondary_configuration = character(0),
@@ -231,16 +269,79 @@
     descriptive_name = NA_character_,
     evidence_ids = as.character(evidence_ids),
     response_key = response_key,
-    raw_block = NA_character_
+    raw_block = raw_block
   )
+}
+
+
+.qda_is_valid_abstention <- function(parsed) {
+  if (!is.list(parsed) ||
+      is.null(parsed$raw_block) ||
+      length(parsed$raw_block) != 1L ||
+      is.na(parsed$raw_block)) {
+    return(FALSE)
+  }
+
+  fields <- c(
+    "core_profile",
+    "dominant_configuration",
+    "secondary_configuration",
+    "distinctive_interpretation",
+    "descriptive_name"
+  )
+
+  values <- lapply(
+    fields,
+    function(field) {
+      .qda_extract_interpretation_field(parsed$raw_block, field)
+    }
+  )
+
+  all(vapply(
+    values,
+    function(value) {
+      length(value) == 1L &&
+        !is.na(value) &&
+        .qda_is_absence_value(value)
+    },
+    logical(1)
+  ))
 }
 
 
 .qda_fill_product_interpretation <- function(parsed,
                                              product_name,
                                              evidence_ids,
-                                             response_key) {
-  required_ok <- !is.na(parsed$core_profile) &&
+                                             response_key,
+                                             evidence_status = "ready") {
+  raw_block <- if (is.list(parsed) && !is.null(parsed$raw_block)) {
+    parsed$raw_block
+  } else {
+    NA_character_
+  }
+
+  if (!identical(evidence_status, "ready")) {
+    status <- if (.qda_is_valid_abstention(parsed)) {
+      "insufficient_evidence"
+    } else {
+      "parse_failed"
+    }
+
+    return(
+      .qda_empty_product_interpretation(
+        product_name = product_name,
+        status = status,
+        evidence_ids = evidence_ids,
+        response_key = response_key,
+        evidence_status = evidence_status,
+        raw_block = raw_block
+      )
+    )
+  }
+
+  required_ok <- is.list(parsed) &&
+    length(parsed$core_profile) == 1L &&
+    !is.na(parsed$core_profile) &&
     nzchar(trimws(parsed$core_profile))
 
   if (!required_ok) {
@@ -249,7 +350,9 @@
         product_name = product_name,
         status = "parse_failed",
         evidence_ids = evidence_ids,
-        response_key = response_key
+        response_key = response_key,
+        evidence_status = evidence_status,
+        raw_block = raw_block
       )
     )
   }
@@ -258,6 +361,7 @@
     product = product_name,
     status = "available",
     source = "llm_pass1",
+    evidence_status = evidence_status,
     core_profile = parsed$core_profile,
     dominant_configuration =
       parsed$dominant_configuration,
@@ -268,7 +372,7 @@
     descriptive_name = parsed$descriptive_name,
     evidence_ids = as.character(evidence_ids),
     response_key = response_key,
-    raw_block = parsed$raw_block
+    raw_block = raw_block
   )
 }
 
@@ -337,6 +441,37 @@
     as.character(item$selected_evidence_ids)
   }
 
+  evidence_status_for <- function(product_name) {
+    item <- semantic_facing_evidence$products[[product_name]]
+
+    if (is.null(item) || is.null(item$status)) {
+      return(NA_character_)
+    }
+
+    as.character(item$status[[1L]])
+  }
+
+  response_key_for <- function(product_name) {
+    if (is.null(responses)) {
+      return(NA_character_)
+    }
+
+    if (identical(scope, "product") &&
+        product_name %in% names(responses)) {
+      return(product_name)
+    }
+
+    if (identical(scope, "portfolio")) {
+      return(if ("portfolio" %in% names(responses)) {
+        "portfolio"
+      } else {
+        names(responses)[[1L]]
+      })
+    }
+
+    NA_character_
+  }
+
   products <- stats::setNames(
     lapply(
       product_names,
@@ -348,7 +483,9 @@
           } else {
             "parse_failed"
           },
-          evidence_ids = evidence_ids_for(product_name)
+          evidence_ids = evidence_ids_for(product_name),
+          response_key = response_key_for(product_name),
+          evidence_status = evidence_status_for(product_name)
         )
       }
     ),
@@ -376,7 +513,8 @@
           parsed = parsed[[product_name]],
           product_name = product_name,
           evidence_ids = evidence_ids_for(product_name),
-          response_key = response_key
+          response_key = response_key,
+          evidence_status = evidence_status_for(product_name)
         )
       }
     } else {
@@ -397,7 +535,8 @@
             parsed = parsed[[product_name]],
             product_name = product_name,
             evidence_ids = evidence_ids_for(product_name),
-            response_key = product_name
+            response_key = product_name,
+            evidence_status = evidence_status_for(product_name)
           )
         }
       }
@@ -422,7 +561,10 @@
       n_products = as.integer(length(products)),
       n_available = as.integer(sum(statuses == "available")),
       n_parse_failed = as.integer(sum(statuses == "parse_failed")),
-      n_not_generated = as.integer(sum(statuses == "not_generated"))
+      n_not_generated = as.integer(sum(statuses == "not_generated")),
+      n_insufficient_evidence = as.integer(
+        sum(statuses == "insufficient_evidence")
+      )
     )
   )
 

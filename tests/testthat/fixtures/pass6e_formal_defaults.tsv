@@ -1,0 +1,95 @@
+function	argument	kind	expression
+nail_catdes	dataset	default	NULL
+nail_catdes	num.var	default	NULL
+nail_catdes	introduction	default	NULL
+nail_catdes	request	default	NULL
+nail_catdes	model	default	"llama3"
+nail_catdes	provider	default	c("ollama", "gemini")
+nail_catdes	isolate.groups	default	FALSE
+nail_catdes	quali.sample	default	1
+nail_catdes	quanti.sample	default	1
+nail_catdes	drop.negative	default	FALSE
+nail_catdes	proba	default	0.05
+nail_catdes	row.w	default	NULL
+nail_catdes	interpretation_mode	default	c("standard", "latent")
+nail_catdes	generate	default	FALSE
+nail_catdes	x	default	NULL
+nail_catdes	prompt_overrides	default	NULL
+nail_catdes	...	dots	<none>
+nail_catdes	num.textual	default	NULL
+nail_catdes	textual.sample	default	1
+nail_catdes	textual.seed	default	NULL
+nail_catdes	conclusion	default	NULL
+nail_condes	dataset	required	<none>
+nail_condes	num.var	required	<none>
+nail_condes	introduction	default	NULL
+nail_condes	request	default	NULL
+nail_condes	conclusion	default	NULL
+nail_condes	model	default	"llama3"
+nail_condes	provider	default	c("ollama", "gemini")
+nail_condes	quanti.threshold	default	1
+nail_condes	quanti.cat	default	c("Above-average value", "Below-average value", "Intermediate value")
+nail_condes	sample.pct	default	1
+nail_condes	sample.method	default	c("stratified", "top")
+nail_condes	weights	default	NULL
+nail_condes	proba	default	0.05
+nail_condes	generate	default	FALSE
+nail_condes	interpretation_mode	default	c("standard", "latent")
+nail_condes	target_concept	default	"the target concept"
+nail_condes	target_label	default	NULL
+nail_condes	prompt_overrides	default	NULL
+nail_condes	...	dots	<none>
+nail_descfreq	dataset	required	<none>
+nail_descfreq	introduction	default	NULL
+nail_descfreq	request	default	NULL
+nail_descfreq	conclusion	default	NULL
+nail_descfreq	model	default	"llama3"
+nail_descfreq	provider	default	c("ollama", "gemini")
+nail_descfreq	isolate.groups	default	FALSE
+nail_descfreq	sample.pct	default	1
+nail_descfreq	drop.negative	default	FALSE
+nail_descfreq	by.quali	default	NULL
+nail_descfreq	proba	default	0.05
+nail_descfreq	interpretation_mode	default	c("description", "comparison")
+nail_descfreq	rows_are_ordered	default	FALSE
+nail_descfreq	explicit_row_labels	default	FALSE
+nail_descfreq	generate	default	FALSE
+nail_descfreq	prompt_overrides	default	NULL
+nail_descfreq	...	dots	<none>
+nail_qda	dataset	required	<none>
+nail_qda	formul	required	<none>
+nail_qda	firstvar	required	<none>
+nail_qda	lastvar	default	length(colnames(dataset))
+nail_qda	introduction	default	NULL
+nail_qda	request	default	NULL
+nail_qda	conclusion	default	NULL
+nail_qda	model	default	"llama3"
+nail_qda	provider	default	c("ollama", "gemini")
+nail_qda	isolate.groups	default	FALSE
+nail_qda	drop.negative	default	FALSE
+nail_qda	proba	default	0.05
+nail_qda	sample.pct	default	1
+nail_qda	sample.method	default	c("stratified", "top")
+nail_qda	prompt_style	default	c("detailed", "compact")
+nail_qda	product_knowledge	default	c("known", "unknown")
+nail_qda	generate	default	FALSE
+nail_qda	default_blocks	default	c("reading", "interpretation", "local_task")
+nail_qda	prompt_overrides	default	NULL
+nail_qda	...	dots	<none>
+nail_textual	dataset	required	<none>
+nail_textual	num.var	required	<none>
+nail_textual	num.text	required	<none>
+nail_textual	introduction	default	NULL
+nail_textual	request	default	NULL
+nail_textual	conclusion	default	NULL
+nail_textual	model	default	"llama3"
+nail_textual	provider	default	c("ollama", "gemini")
+nail_textual	isolate.groups	default	TRUE
+nail_textual	sample.pct	default	1
+nail_textual	seed	default	NULL
+nail_textual	prompt_style	default	c("detailed", "compact")
+nail_textual	text_role	default	c("responses", "comments", "verbatims")
+nail_textual	generate	default	FALSE
+nail_textual	default_blocks	default	c("reading", "interpretation", "local_task")
+nail_textual	prompt_overrides	default	NULL
+nail_textual	...	dots	<none>

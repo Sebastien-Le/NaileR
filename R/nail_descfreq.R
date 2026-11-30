@@ -897,9 +897,12 @@ build_request_descfreq <- function(isolate.groups = FALSE,
 
   if (isTRUE(isolate.groups)) {
     lines <- c(
-      "Using only the statistical facts below, interpret this row as a relative frequency profile.",
+      "Ground your interpretation in the statistical facts below and interpret this row as a relative frequency profile.",
       "Identify the attributes that most clearly characterize or distinguish it.",
-      "Do not infer causal explanations or properties that are not supported by the displayed frequency evidence."
+      "When several frequency patterns converge, you may synthesize them into a higher-level substantive characterization of the row.",
+      "Present that characterization as an interpretation of the profile, not as an additional directly observed frequency.",
+      "Do not invent a new empirical fact or causal explanation from the displayed frequencies.",
+      "A broader contextual extension is allowed only when it is clearly presented as an interpretation or hypothesis."
     )
 
     if (isTRUE(rows_are_ordered)) {
@@ -923,9 +926,13 @@ build_request_descfreq <- function(isolate.groups = FALSE,
 
   if (identical(interpretation_mode, "comparison")) {
     lines <- c(
-      "Using only the statistical facts below, compare the rows as relative frequency profiles.",
+      "Ground your comparison in the statistical facts below and compare the rows as relative frequency profiles.",
       "Identify the main contrasts and the attributes that distinguish the rows.",
-      "Do not interpret frequency differences as causal explanations."
+      "When several frequency patterns converge, you may synthesize them into higher-level substantive characterizations of the rows or their contrast.",
+      "Present those characterizations as interpretations of the profiles, not as additional directly observed frequencies.",
+      "These are row-versus-global comparisons; no direct pairwise significance test between rows is supplied.",
+      "Do not invent a new empirical fact or causal explanation from the displayed frequencies.",
+      "A broader contextual extension is allowed only when it is clearly presented as an interpretation or hypothesis."
     )
 
     if (isTRUE(rows_are_ordered)) {
@@ -953,9 +960,12 @@ build_request_descfreq <- function(isolate.groups = FALSE,
   }
 
   lines <- c(
-    "Using only the statistical facts below, describe each row as a relative frequency profile.",
+    "Ground your description in the statistical facts below and describe each row as a relative frequency profile.",
     "For each row, identify the main attributes that characterize or distinguish it.",
-    "Do not interpret frequency differences as causal explanations."
+    "When several frequency patterns converge, you may synthesize them into a higher-level substantive characterization of each row.",
+    "Present that characterization as an interpretation of the profile, not as an additional directly observed frequency.",
+    "Do not invent a new empirical fact or causal explanation from the displayed frequencies.",
+    "A broader contextual extension is allowed only when it is clearly presented as an interpretation or hypothesis."
   )
 
   if (isTRUE(rows_are_ordered)) {
@@ -1057,6 +1067,7 @@ build_conclusion_descfreq <- function(isolate.groups = FALSE,
   paste(
     c(
       items,
+      "If a row has no retained statistical attribute, state that no evidence-based characterization is supported under the current settings and do not infer a profile for that row.",
       "",
       "# Output format",
       "Your output must be **formatted using valid Quarto Markdown**."
@@ -1066,9 +1077,9 @@ build_conclusion_descfreq <- function(isolate.groups = FALSE,
 }
 
 
-build_guide_descfreq <- function(interpretation_mode = c("description", "comparison"),
-                                 rows_are_ordered = FALSE,
-                                 explicit_row_labels = FALSE) {
+.descfreq_guide_lines <- function(interpretation_mode = c("description", "comparison"),
+                                  rows_are_ordered = FALSE,
+                                  explicit_row_labels = FALSE) {
   interpretation_mode <- match.arg(interpretation_mode)
 
   lines <- c(
@@ -1080,7 +1091,9 @@ build_guide_descfreq <- function(interpretation_mode = c("description", "compari
     "A higher relative frequency means that an attribute is over-represented in that row relative to the global table profile.",
     "A lower relative frequency means that an attribute is under-represented.",
     "Technical p-values and v-tests remain available in `nail_evidence()` for audit but are deliberately not used as semantic content in this prompt.",
-    "Prioritize coherent configurations of several attributes over isolated single signals."
+    "Prioritize coherent configurations of several attributes over isolated single signals.",
+    "A higher-level substantive characterization may synthesize several displayed frequency facts, but it is an interpretation of the profile rather than an additional measured frequency.",
+    "Build the main interpretation and any descriptive name primarily from the strongest coherent pattern. Rare or sparsely represented attributes may provide secondary contextual nuance, but they should not drive the descriptive name unless supported by several convergent signals."
   )
 
   if (identical(interpretation_mode, "comparison")) {
@@ -1104,7 +1117,241 @@ build_guide_descfreq <- function(interpretation_mode = c("description", "compari
     )
   }
 
-  paste(lines, collapse = "\n")
+  lines
+}
+
+
+build_guide_descfreq <- function(interpretation_mode = c("description", "comparison"),
+                                 rows_are_ordered = FALSE,
+                                 explicit_row_labels = FALSE) {
+  paste(
+    .descfreq_guide_lines(
+      interpretation_mode = interpretation_mode,
+      rows_are_ordered = rows_are_ordered,
+      explicit_row_labels = explicit_row_labels
+    ),
+    collapse = "\n"
+  )
+}
+
+
+.descfreq_default_prompt_instruction_blocks <- function(
+    interpretation_mode = c("description", "comparison"),
+    rows_are_ordered = FALSE,
+    explicit_row_labels = FALSE) {
+  guide_lines <- .descfreq_guide_lines(
+    interpretation_mode = interpretation_mode,
+    rows_are_ordered = rows_are_ordered,
+    explicit_row_labels = explicit_row_labels
+  )
+
+  # The heading remains part of the historical guide. The two returned
+  # blocks contain only the corresponding instructions.
+  reading_end <- 8L
+  list(
+    reading = paste(guide_lines[2L:reading_end], collapse = "\n"),
+    interpretation = paste(
+      guide_lines[(reading_end + 1L):length(guide_lines)],
+      collapse = "\n"
+    )
+  )
+}
+
+
+.validate_descfreq_prompt_overrides <- function(prompt_overrides) {
+  if (is.null(prompt_overrides)) {
+    return(NULL)
+  }
+
+  if (!is.list(prompt_overrides) || length(prompt_overrides) == 0L) {
+    stop(
+      "`prompt_overrides` must be NULL or a non-empty named list.",
+      call. = FALSE
+    )
+  }
+
+  block_names <- names(prompt_overrides)
+  if (is.null(block_names) ||
+      length(block_names) != length(prompt_overrides) ||
+      anyNA(block_names) ||
+      any(!nzchar(trimws(block_names)))) {
+    stop(
+      "`prompt_overrides` must be a named list with non-empty names.",
+      call. = FALSE
+    )
+  }
+
+  if (anyDuplicated(block_names)) {
+    stop(
+      "`prompt_overrides` must not contain duplicated block names.",
+      call. = FALSE
+    )
+  }
+
+  replaceable <- c("reading", "interpretation")
+  protected <- c("context", "question", "evidence", "output")
+  unknown <- setdiff(block_names, c(replaceable, protected))
+  if (length(unknown) > 0L) {
+    stop(
+      paste0(
+        "Unknown `prompt_overrides` block(s): ",
+        paste(sprintf('"%s"', unknown), collapse = ", "),
+        ". Allowed replaceable blocks are: ",
+        paste(replaceable, collapse = ", "),
+        "."
+      ),
+      call. = FALSE
+    )
+  }
+
+  protected_requested <- intersect(block_names, protected)
+  if (length(protected_requested) > 0L) {
+    stop(
+      paste0(
+        "Protected DESCFREQ prompt block(s) cannot be overridden: ",
+        paste(sprintf('"%s"', protected_requested), collapse = ", "),
+        ". Use `introduction`, `request`, or `conclusion` for the corresponding public blocks."
+      ),
+      call. = FALSE
+    )
+  }
+
+  invalid <- vapply(
+    prompt_overrides,
+    function(value) {
+      !is.character(value) ||
+        length(value) != 1L ||
+        is.na(value) ||
+        !nzchar(trimws(value))
+    },
+    logical(1)
+  )
+  if (any(invalid)) {
+    stop(
+      paste0(
+        "Each `prompt_overrides` block must be one non-empty, non-NA character string; invalid block(s): ",
+        paste(sprintf('"%s"', block_names[invalid]), collapse = ", "),
+        "."
+      ),
+      call. = FALSE
+    )
+  }
+
+  prompt_overrides
+}
+
+
+#' Return the approved default DESCFREQ prompt instruction blocks
+#'
+#' Return the exact default `reading` and `interpretation` instructions used
+#' by [nail_descfreq()]. The function uses the same guide constructor as the
+#' prompt builder and does not calculate evidence or call an LLM.
+#'
+#' @param interpretation_mode Either `"description"` (describe each row) or
+#'   `"comparison"` (emphasize contrasts among rows).
+#' @param rows_are_ordered Logical contextual flag indicating that row order
+#'   has external substantive meaning.
+#' @param explicit_row_labels Logical contextual flag indicating that existing
+#'   row names have substantive meaning.
+#' @return A named list containing the default `reading` and `interpretation`
+#'   instruction blocks.
+#' @examples
+#' descfreq_defaults <- nail_descfreq_default_blocks(
+#'   interpretation_mode = "comparison",
+#'   rows_are_ordered = TRUE,
+#'   explicit_row_labels = TRUE
+#' )
+#' names(descfreq_defaults)
+#' cat(substr(descfreq_defaults$interpretation, 1, 300), "\n")
+#' @export
+nail_descfreq_default_blocks <- function(
+    interpretation_mode = c("description", "comparison"),
+    rows_are_ordered = FALSE,
+    explicit_row_labels = FALSE) {
+  interpretation_mode <- match.arg(interpretation_mode)
+  assert_single_logical(rows_are_ordered, "rows_are_ordered")
+  assert_single_logical(explicit_row_labels, "explicit_row_labels")
+
+  .descfreq_default_prompt_instruction_blocks(
+    interpretation_mode = interpretation_mode,
+    rows_are_ordered = rows_are_ordered,
+    explicit_row_labels = explicit_row_labels
+  )
+}
+
+
+.build_descfreq_prompt_blocks <- function(semantic_facing_evidence,
+                                          context,
+                                          question,
+                                          conclusion,
+                                          interpretation_mode,
+                                          isolate.groups,
+                                          rows_are_ordered,
+                                          explicit_row_labels,
+                                          prompt_overrides = NULL) {
+  instruction_blocks <- .descfreq_default_prompt_instruction_blocks(
+    interpretation_mode = interpretation_mode,
+    rows_are_ordered = rows_are_ordered,
+    explicit_row_labels = explicit_row_labels
+  )
+  if (!is.null(prompt_overrides)) {
+    instruction_blocks[names(prompt_overrides)] <- prompt_overrides
+  }
+
+  row_names <- names(semantic_facing_evidence$rows)
+  evidence <- stats::setNames(
+    vapply(
+      row_names,
+      function(row_name) {
+        .descfreq_row_data_block(
+          row_name = row_name,
+          semantic_row = semantic_facing_evidence$rows[[row_name]]
+        )
+      },
+      character(1)
+    ),
+    row_names
+  )
+
+  make_blocks <- function(evidence_text) {
+    blocks <- list(
+      context = context,
+      reading = instruction_blocks$reading,
+      question = question,
+      interpretation = instruction_blocks$interpretation,
+      evidence = evidence_text,
+      output = conclusion
+    )
+
+    expected_names <- c(
+      "context",
+      "reading",
+      "question",
+      "interpretation",
+      "evidence",
+      "output"
+    )
+    if (!identical(names(blocks), expected_names)) {
+      stop(
+        "Internal DESCFREQ prompt blocks do not have the expected names.",
+        call. = FALSE
+      )
+    }
+    blocks
+  }
+
+  if (isTRUE(isolate.groups)) {
+    return(stats::setNames(
+      lapply(evidence, make_blocks),
+      row_names
+    ))
+  }
+
+  list(
+    all_rows = make_blocks(
+      paste(evidence, collapse = "\n\n---\n\n")
+    )
+  )
 }
 
 
@@ -1127,10 +1374,26 @@ get_prompt_descfreq <- function(semantic_facing_evidence,
                                 conclusion,
                                 isolate.groups,
                                 interpretation_mode = c("description", "comparison"),
-                                rows_are_ordered = FALSE) {
+                                rows_are_ordered = FALSE,
+                                prompt_blocks = NULL) {
   interpretation_mode <- match.arg(interpretation_mode)
 
   row_names <- names(semantic_facing_evidence$rows)
+
+  if (!is.null(prompt_blocks)) {
+    if (!isTRUE(isolate.groups)) {
+      return(.descfreq_prompt_from_blocks(prompt_blocks$all_rows))
+    }
+
+    prompts <- lapply(
+      row_names,
+      function(row_name) {
+        .descfreq_prompt_from_blocks(prompt_blocks[[row_name]])
+      }
+    )
+    names(prompts) <- row_names
+    return(prompts)
+  }
 
   blocks <- vapply(
     row_names,
@@ -1144,28 +1407,33 @@ get_prompt_descfreq <- function(semantic_facing_evidence,
   )
 
   if (!isTRUE(isolate.groups)) {
-    data_text <- paste(
-      blocks,
-      collapse = "\n\n---\n\n"
-    )
+    data_text <- if (is.null(prompt_blocks)) {
+      paste(blocks, collapse = "\n\n---\n\n")
+    } else {
+      prompt_blocks$all_rows$evidence
+    }
 
-    return(
-      build_standard_prompt(
-        introduction = introduction,
-        request = request,
-        data = data_text,
-        conclusion = conclusion
-      )
+    out <- build_standard_prompt(
+      introduction = introduction,
+      request = request,
+      data = data_text,
+      conclusion = conclusion
     )
+    return(out)
   }
 
   out <- lapply(
     seq_along(row_names),
     function(i) {
+      data_text <- if (is.null(prompt_blocks)) {
+        blocks[[i]]
+      } else {
+        prompt_blocks[[row_names[[i]]]]$evidence
+      }
       build_standard_prompt(
         introduction = introduction,
         request = request,
-        data = blocks[[i]],
+        data = data_text,
         conclusion = conclusion
       )
     }
@@ -1173,6 +1441,25 @@ get_prompt_descfreq <- function(semantic_facing_evidence,
 
   names(out) <- row_names
   out
+}
+
+
+.descfreq_prompt_from_blocks <- function(blocks) {
+  guide <- paste(
+    c("## How to Read the Evidence", blocks$reading, blocks$interpretation),
+    collapse = "\n"
+  )
+
+  build_standard_prompt(
+    introduction = paste(
+      blocks$context,
+      guide,
+      sep = "\n\n---\n\n"
+    ),
+    request = blocks$question,
+    data = blocks$evidence,
+    conclusion = blocks$output
+  )
 }
 
 
@@ -1208,6 +1495,7 @@ get_prompt_descfreq <- function(semantic_facing_evidence,
                                        interpretation_evidence,
                                        semantic_facing_evidence,
                                        descfreq_result,
+                                       prompt_blocks,
                                        prompts,
                                        responses,
                                        settings) {
@@ -1215,6 +1503,7 @@ get_prompt_descfreq <- function(semantic_facing_evidence,
   attr(x, "interpretation_evidence") <- interpretation_evidence
   attr(x, "semantic_facing_evidence") <- semantic_facing_evidence
   attr(x, "descfreq_result") <- descfreq_result
+  attr(x, "descfreq_prompt_blocks") <- prompt_blocks
   attr(x, "descfreq_settings") <- settings
   attr(x, "llm_io") <- .new_nail_llm_io(
     stage = "interpretation",
@@ -1252,110 +1541,289 @@ get_prompt_descfreq <- function(semantic_facing_evidence,
 # Main
 # ---------------------------------------------------------------------------
 
-#' Interpret the rows of a contingency table using evidence-first frequency profiles
+#' Describe and compare frequency profiles
 #'
-#' `nail_descfreq()` characterizes the rows of a contingency table with
-#' [FactoMineR::descfreq()]. It first stores complete canonical
-#' `frequency_profiles`, then selects a deterministic subset of retained
-#' statistical markers for semantic interpretation.
+#' Find which attributes are especially frequent, or less frequent, in each row
+#' of a table of counts. A row is described relative to the whole table.
 #'
-#' The canonical evidence is invariant to `generate`, `isolate.groups`,
-#' `sample.pct`, `drop.negative`, `interpretation_mode`, `rows_are_ordered`,
-#' `explicit_row_labels`, `introduction`, `request`, and `conclusion`. These
-#' arguments affect only the interpretation layer.
+#' With raw counts, [FactoMineR::descfreq()] identifies statistically notable
+#' row-by-attribute associations. NaileR keeps the results computed by R and
+#' prepares a prompt for an optional LLM interpretation. The LLM does not perform
+#' or check the statistical analysis.
 #'
-#' @param dataset A data frame corresponding to a contingency table. Cells must
-#'   contain non-negative integer-like frequencies.
-#' @param introduction Optional study context included in the LLM prompt.
-#' @param request Optional analytical request sent to the LLM.
-#' @param conclusion Optional final output-instruction block.
-#' @param model Model name for the selected provider.
-#' @param provider LLM backend, either `"ollama"` or `"gemini"`.
-#' @param isolate.groups Logical. If `TRUE`, build one independent prompt per
-#'   row. If `FALSE`, build one prompt containing all rows.
-#' @param sample.pct Proportion in `[0, 1]` of eligible retained markers shown
-#'   to the LLM. This never changes the canonical `frequency_profiles`.
-#' @param drop.negative Logical. If `TRUE`, under-represented attributes are
-#'   excluded only from the prompt-selection layer.
-#' @param by.quali Optional grouping vector with one value per source row.
-#'   Source rows sharing a level are summed before row characterization, as in
-#'   [FactoMineR::descfreq()].
+#' @param dataset Data frame of non-negative integer-like counts. Rows represent
+#'   groups or items, and columns represent attributes. All columns must be
+#'   numeric; every row and column must have a positive total. Column names must
+#'   be non-empty and unambiguous.
+#' @param introduction Context of the study, such as what rows and columns mean.
+#'   Added to the prompt, not to the statistical evidence. `NULL` uses a default.
+#' @param request Question for the LLM. `NULL` uses a default request.
+#' @param conclusion Instructions for the final response. `NULL` uses a default.
+#' @param interpretation_mode `"description"` (default) describes what stands out
+#'   in each row; `"comparison"` emphasizes differences between rows.
+#' @param rows_are_ordered Set `TRUE` if row order has a substantive meaning, such
+#'   as ordered age groups. This informs the LLM but does not change statistics.
+#' @param explicit_row_labels Set `TRUE` if existing row names have meaning and
+#'   must be kept by the LLM. This does not change statistics.
+#' @param isolate.groups `FALSE` (default) puts all rows in one prompt; `TRUE`
+#'   builds a separate prompt for each row. This does not change statistics.
+#' @param by.quali Optional group label for each source row. Rows sharing a
+#'   label are added together *before* the analysis. Unlike prompt settings,
+#'   this changes the analyzed table and the resulting statistics.
 #' @param proba Significance threshold passed to [FactoMineR::descfreq()].
-#' @param interpretation_mode Either `"description"` or `"comparison"`.
-#' @param rows_are_ordered Logical contextual flag indicating that row order has
-#'   external substantive meaning. It does not alter statistical evidence.
-#' @param explicit_row_labels Logical contextual flag indicating that row names
-#'   already have substantive meaning and should not be renamed by the LLM.
-#' @param generate Logical. If `FALSE`, build prompt(s) without contacting an
-#'   LLM. If `TRUE`, call the selected backend.
-#' @param ... Additional provider-specific generation arguments.
-#'
-#' @return For backward compatibility, a prompt string or named list of prompts
-#'   when `generate = FALSE`; a model/prompt/response list or named list of such
-#'   results when `generate = TRUE`.
-#'
-#'   Every return carries:
-#'
-#'   * `frequency_profiles`: complete canonical contingency-frequency evidence;
-#'   * `interpretation_evidence`: deterministic subset selected for the prompt;
-#'   * `semantic_facing_evidence`: plain-language factual evidence shown to the
-#'     LLM;
-#'   * `descfreq_result`: the original single [FactoMineR::descfreq()] result;
-#'   * `descfreq_settings`: execution and interpretation settings;
-#'   * `llm_io`: exact prompt(s) and raw LLM response(s) for [nail_prompt()] and
-#'     [nail_response()].
+#'   Default: `0.05`. Changing this can change the retained markers.
+#' @param sample.pct Share of retained markers shown to the LLM, between `0`
+#'   (none) and `1` (all). Does not sample source rows or change the complete
+#'   `frequency_profiles` object.
+#' @param drop.negative If `TRUE`, underrepresented attributes are omitted from
+#'   the LLM prompt only; they remain in the complete statistical results.
+#' @param prompt_overrides Advanced: named list replacing the entire `reading`
+#'   and/or `interpretation` prompt blocks. To preserve the default safeguards,
+#'   start from [nail_descfreq_default_blocks()] and extend its text.
+#' @param provider LLM provider, `"ollama"` (default) or `"gemini"`.
+#' @param model LLM model name. If omitted, uses `"llama3"` for Ollama and
+#'   `"gemini-2.5-flash"` for Gemini. An explicit model is respected.
+#' @param generate `FALSE` (default) builds prompt(s) only, without contacting a
+#'   model. `TRUE` sends prompt(s) to the selected provider.
+#' @param ... Additional provider-specific model options. Unknown or invalid
+#'   options cause an error, including in preview mode.
 #'
 #' @details
-#' FactoMineR retains row-column cells using its two-sided hypergeometric test.
-#' NaileR does not recompute or replace that test. It normalizes the returned
-#' statistics into stable row profiles and assigns deterministic evidence IDs.
+#' ## What does a frequency profile mean?
 #'
-#' For prompt selection, NaileR ranks retained evidence by increasing p-value,
-#' then decreasing absolute v-test. When both over- and under-represented
-#' evidence are eligible and at least two prompt slots are available, the
-#' strongest marker from each direction is preserved before remaining slots
-#' are filled by canonical rank.
+#' For each row, the *row percentage* is an attribute's count divided by the
+#' total counts in that row. The *global percentage* is the attribute's count
+#' across all rows divided by the overall table count. An attribute is
+#' *overrepresented* when its row percentage is greater than its global
+#' percentage and *underrepresented* when it is smaller.
 #'
-#' Technical p-values, v-tests, counts, and the full table remain inspectable
-#' through [nail_evidence()]. The LLM-facing semantic facts use only explicit
-#' direction and row-versus-global frequency information.
+#' For example, if `animal` makes up 30% of the recorded term counts in one row
+#' and 10% of all recorded term counts, it is relatively more frequent in that
+#' row. It need not be exclusive to that row. These percentages concern counts
+#' in the table; they are not automatically percentages of respondents.
+#'
+#' [FactoMineR::descfreq()] uses a two-sided hypergeometric test to retain
+#' statistical row-attribute associations. Their p-values and `v.test` values
+#' remain in the stored results. The prompt describes the selected relative
+#' frequencies and directions in plain language. Statistical significance does
+#' not imply a large effect, and association does not establish a cause.
+#'
+#' ## Describe or compare?
+#'
+#' `interpretation_mode` determines whether to focus on each row's profile or
+#' contrasts between rows. `isolate.groups` independently decides whether to
+#' use one joint prompt (`FALSE`) or one prompt per row (`TRUE`). Row order and
+#' explicit row labels supply contextual information, not further evidence.
+#'
+#' ## Choosing what to show the LLM
+#'
+#' `proba` changes the statistical threshold used by `descfreq()`.
+#' `sample.pct` selects a fixed proportion of the retained results to display
+#' without changing the full statistical profile. `drop.negative = TRUE` hides
+#' underrepresentations from the prompt only. Keeping both directions often
+#' produces a more balanced description. Selection follows a fixed ranking and,
+#' when possible, preserves evidence in both directions. `by.quali` is different:
+#' it combines rows *before* the analysis and therefore changes the statistics.
+#'
+#' ## Study context and interpretation
+#'
+#' `introduction`, `request`, and `conclusion` supply the study context, question,
+#' and final-response instructions. They are not statistical evidence.
+#' `prompt_overrides` replaces complete instruction blocks, so replacing them
+#' can remove the default scientific safeguards. A generated interpretation
+#' should be checked against the retained evidence.
+#'
+#' ## Preview before generating
+#'
+#' With `generate = FALSE` (the default), NaileR prepares the prompt without
+#' contacting an LLM. The complete statistical evidence and the selected
+#' evidence for the prompt remain available for inspection. For example:
+#'
+#' \preformatted{
+#' preview <- nail_descfreq(dataset = beard_cont, generate = FALSE)
+#' nail_evidence(preview)
+#' nail_prompt(preview, print = FALSE)
+#' }
+#'
+#' Use [nail_prompt_blocks()] to inspect the prompt instructions. With
+#' `generate = TRUE`, NaileR sends the prompt to the selected provider and
+#' model; use [nail_response()] to read the LLM response.
+#'
+#' @return When `generate = FALSE`, a character string containing the joint
+#'   prompt if `isolate.groups = FALSE`, or a named list of prompts if
+#'   `isolate.groups = TRUE`. When `generate = TRUE`, the backend result for a
+#'   joint call, or a named list of backend results for separate calls.
+#'
+#'   Analytical results are attached as **attributes**, not `$` fields:
+#'
+#'   * `frequency_profiles`: full table profiles with counts, percentages,
+#'     retained markers and statistical test values;
+#'   * `interpretation_evidence`: the markers selected for the LLM;
+#'   * `semantic_facing_evidence`: factual statements shown to the LLM;
+#'   * `descfreq_prompt_blocks`: prompt building blocks;
+#'   * `descfreq_result`: original `FactoMineR::descfreq()` result;
+#'   * `descfreq_settings`: the analysis and interpretation settings;
+#'   * `llm_io`: exact prompts and raw responses when available.
+#'
+#'   Use [nail_evidence()] to inspect the evidence, [nail_prompt()] for the
+#'   prompt, [nail_prompt_blocks()] to inspect its instructions, and
+#'   [nail_response()] for a generated answer. In a preview, no LLM response
+#'   is available.
+#'
+#' @seealso [FactoMineR::descfreq()], [nail_evidence()], [nail_prompt()],
+#'   [nail_prompt_blocks()], [nail_response()], [nail_descfreq_default_blocks()]
 #'
 #' @examples
-#' tab <- data.frame(
-#'   sweet = c(30, 5, 10),
-#'   bitter = c(5, 30, 10),
-#'   neutral = c(10, 10, 30),
-#'   row.names = c("A", "B", "C")
-#' )
+#' ## 1. Beards: describe eight observed frequency profiles
+#' # Question: which recorded descriptors characterize each beard type?
+#' data(beard_cont, package = "NaileR")
 #'
-#' preview <- nail_descfreq(
-#'   tab,
+#' beard_preview <- nail_descfreq(
+#'   dataset = beard_cont,
+#'   introduction = paste(
+#'     "This survey describes eight observed beard types using frequency",
+#'     "profiles across beard descriptors. The rows are the identifiers B1",
+#'     "to B8."
+#'   ),
+#'   request = paste(
+#'     "Describe what distinguishes each beard type from the overall",
+#'     "descriptor profile and propose a concise descriptive name. Base every",
+#'     "statement on the displayed frequency evidence; do not invent",
+#'     "appearance or causes."
+#'   ),
+#'   interpretation_mode = "description",
 #'   isolate.groups = TRUE,
 #'   generate = FALSE
 #' )
 #'
-#' nail_evidence(preview, select = "A")
-#' nail_prompt(preview, select = "A")
+#' beard_evidence <- nail_evidence(beard_preview)
+#' beard_prompt <- nail_prompt(beard_preview, print = FALSE)
+#' beard_evidence
+#' beard_prompt
+#'
+#' # The evidence contains the retained frequencies and statistical markers.
+#' # The prompts contain one request for each beard type. A generated name is
+#' # an interpretation of these profiles, not a factual property of a beard.
+#'
+#' ## 2. Children: compare frequency profiles across education levels
+#' data(children, package = "FactoMineR")
+#' children_table <- children[1:14, 1:5] |> t() |> as.data.frame()
+#' rownames(children_table) <- c(
+#'   "No education", "Elementary school", "Middle school",
+#'   "High school", "University"
+#' )
+#'
+#' children_preview <- nail_descfreq(
+#'   dataset = children_table,
+#'   introduction = paste(
+#'     "This contingency table summarizes reported reasons that a woman or",
+#'     "couple may hesitate to have children by education level. Rows are",
+#'     "five education categories and columns are reasons."
+#'   ),
+#'   request = paste(
+#'     "Compare the relative frequency profiles across education levels,",
+#'     "highlighting the main differences while distinguishing statistical",
+#'     "associations from causal explanations."
+#'   ),
+#'   interpretation_mode = "comparison",
+#'   isolate.groups = FALSE,
+#'   generate = FALSE
+#' )
+#'
+#' children_evidence <- nail_evidence(children_preview)
+#' cat(substr(nail_prompt(children_preview, print = FALSE), 1, 600), "\n")
+#'
+#' # Example 3: build an observed-term table from Rorschach descriptions.
+#' # Each term is counted at most once per description; the six terms below
+#' # are observed in the corpus and are not selected by significance.
+#' data(rorschach, package = "NaileR")
+#' rorschach_terms <- c("animal", "bat", "black", "butterfly", "color", "red")
+#' rorschach_tokens <- strsplit(
+#'   tolower(gsub("[^a-z]+", " ", rorschach$Description)),
+#'   "\\s+"
+#' )
+#' rorschach_counts <- vapply(
+#'   rorschach_terms,
+#'   function(term) {
+#'     vapply(rorschach_tokens, function(tokens) as.numeric(term %in% tokens), numeric(1))
+#'   },
+#'   numeric(nrow(rorschach))
+#' )
+#' rorschach_table <- aggregate(
+#'   rorschach_counts,
+#'   by = list(Inkblot = rorschach$Inkblot),
+#'   FUN = sum
+#' )
+#' rownames(rorschach_table) <- as.character(rorschach_table$Inkblot)
+#' rorschach_table$Inkblot <- NULL
+#' rorschach_table <- rorschach_table[, colSums(rorschach_table) > 0, drop = FALSE]
+#'
+#' rorschach_preview <- nail_descfreq(
+#'   dataset = rorschach_table,
+#'   introduction = paste(
+#'     "Participants described ten Rorschach inkblots.",
+#'     "This contingency table counts six observed descriptive terms",
+#'     "at most once per description across the ten inkblots."
+#'   ),
+#'   request = paste(
+#'     "Describe the perceptual characteristics associated with each inkblot",
+#'     "using the retained frequency evidence. Distinguish inkblots based on",
+#'     "their descriptions without inferring personality or causal mechanisms."
+#'   ),
+#'   proba = 0.05,
+#'   interpretation_mode = "comparison",
+#'   isolate.groups = FALSE,
+#'   generate = FALSE
+#' )
+#' rorschach_evidence <- nail_evidence(rorschach_preview)
+#' cat(substr(nail_prompt(rorschach_preview, print = FALSE), 1, 600), "\n")
+#'
+#' # Optional Gemini generation: one comparison response for Children.
+#' # This opt-in block requires a user-managed GEMINI_API_KEY.
+#' \dontrun{
+#' children_gemini <- nail_descfreq(
+#'   dataset = children_table,
+#'   introduction = paste(
+#'     "The table records reasons for hesitating to have children",
+#'     "across five education levels."
+#'   ),
+#'   request = paste(
+#'     "Compare the retained frequency evidence across education levels.",
+#'     "Distinguish associations from causal explanations."
+#'   ),
+#'   interpretation_mode = "comparison", isolate.groups = FALSE,
+#'   provider = "gemini", model = "gemini-2.5-flash", generate = TRUE
+#' )
+#' nail_evidence(children_gemini)
+#' nail_prompt(children_gemini, print = FALSE)
+#' nail_response(children_gemini, print = FALSE)
+#' }
 #'
 #' @export
 nail_descfreq <- function(dataset,
                           introduction = NULL,
                           request = NULL,
                           conclusion = NULL,
-                          model = "llama3",
-                          provider = c("ollama", "gemini"),
-                          isolate.groups = FALSE,
-                          sample.pct = 1,
-                          drop.negative = FALSE,
-                          by.quali = NULL,
-                          proba = 0.05,
                           interpretation_mode = c("description", "comparison"),
                           rows_are_ordered = FALSE,
                           explicit_row_labels = FALSE,
+                          isolate.groups = FALSE,
+                          by.quali = NULL,
+                          proba = 0.05,
+                          sample.pct = 1,
+                          drop.negative = FALSE,
+                          prompt_overrides = NULL,
+                          provider = c("ollama", "gemini"),
+                          model = "llama3",
                           generate = FALSE,
                           ...) {
+  model_missing <- missing(model)
   interpretation_mode <- match.arg(interpretation_mode)
   provider <- match.arg(provider)
+  model <- .resolve_llm_model(model, provider, model_missing)
+  llm_api_options <- list(...)
+  .validate_llm_api_options(llm_api_options, provider)
+  prompt_overrides <- .validate_descfreq_prompt_overrides(prompt_overrides)
 
   validate_descfreq_inputs(
     dataset = dataset,
@@ -1435,6 +1903,18 @@ nail_descfreq <- function(dataset,
     sep = "\n\n---\n\n"
   )
 
+  prompt_blocks <- .build_descfreq_prompt_blocks(
+    semantic_facing_evidence = semantic_facing_evidence,
+    context = introduction,
+    question = request,
+    conclusion = conclusion,
+    interpretation_mode = interpretation_mode,
+    isolate.groups = isolate.groups,
+    rows_are_ordered = rows_are_ordered,
+    explicit_row_labels = explicit_row_labels,
+    prompt_overrides = prompt_overrides
+  )
+
   prompts <- get_prompt_descfreq(
     semantic_facing_evidence = semantic_facing_evidence,
     introduction = prompt_introduction,
@@ -1442,7 +1922,8 @@ nail_descfreq <- function(dataset,
     conclusion = conclusion,
     isolate.groups = isolate.groups,
     interpretation_mode = interpretation_mode,
-    rows_are_ordered = rows_are_ordered
+    rows_are_ordered = rows_are_ordered,
+    prompt_blocks = prompt_blocks
   )
 
   prompt_list <- if (isTRUE(isolate.groups)) {
@@ -1476,6 +1957,7 @@ nail_descfreq <- function(dataset,
         interpretation_evidence = interpretation_evidence,
         semantic_facing_evidence = semantic_facing_evidence,
         descfreq_result = descfreq_result,
+        prompt_blocks = prompt_blocks,
         prompts = prompt_list,
         responses = NULL,
         settings = settings
@@ -1484,8 +1966,6 @@ nail_descfreq <- function(dataset,
   }
 
   n_selected <- interpretation_evidence$metadata$n_selected_evidence
-  llm_api_options <- list(...)
-
   .call_llm <- function(prompt) {
     raw <- .call_llm_base(
       provider = provider,
@@ -1525,6 +2005,7 @@ nail_descfreq <- function(dataset,
         interpretation_evidence = interpretation_evidence,
         semantic_facing_evidence = semantic_facing_evidence,
         descfreq_result = descfreq_result,
+        prompt_blocks = prompt_blocks,
         prompts = prompt_list,
         responses = responses,
         settings = settings
@@ -1570,6 +2051,7 @@ nail_descfreq <- function(dataset,
     interpretation_evidence = interpretation_evidence,
     semantic_facing_evidence = semantic_facing_evidence,
     descfreq_result = descfreq_result,
+    prompt_blocks = prompt_blocks,
     prompts = prompt_list,
     responses = responses,
     settings = settings

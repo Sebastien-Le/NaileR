@@ -84,6 +84,113 @@ validate_qda_inputs <- function(dataset, formul, firstvar, lastvar,
 }
 
 
+validate_qda_default_blocks <- function(default_blocks) {
+  allowed <- c("reading", "interpretation", "local_task")
+
+  if (!is.character(default_blocks) || anyNA(default_blocks)) {
+    stop(
+      "`default_blocks` must be a character vector containing only: reading, interpretation, local_task.",
+      call. = FALSE
+    )
+  }
+
+  unknown <- setdiff(default_blocks, allowed)
+  if (length(unknown) > 0L) {
+    stop(
+      sprintf(
+        "Unknown QDA default block(s): %s. Allowed blocks are: %s.",
+        paste(sprintf("'%s'", unknown), collapse = ", "),
+        paste(allowed, collapse = ", ")
+      ),
+      call. = FALSE
+    )
+  }
+
+  if (anyDuplicated(default_blocks)) {
+    stop("`default_blocks` must not contain duplicated block names.", call. = FALSE)
+  }
+
+  default_blocks
+}
+
+
+validate_qda_prompt_overrides <- function(prompt_overrides, default_blocks) {
+  if (is.null(prompt_overrides)) {
+    return(NULL)
+  }
+
+  if (!is.list(prompt_overrides) || length(prompt_overrides) == 0L) {
+    stop(
+      "`prompt_overrides` must be NULL or a non-empty named list.",
+      call. = FALSE
+    )
+  }
+
+  block_names <- names(prompt_overrides)
+  if (is.null(block_names) || anyNA(block_names) ||
+      any(!nzchar(trimws(block_names)))) {
+    stop(
+      "`prompt_overrides` must be a named list with non-empty names.",
+      call. = FALSE
+    )
+  }
+
+  if (anyDuplicated(block_names)) {
+    stop(
+      "`prompt_overrides` must not contain duplicated block names.",
+      call. = FALSE
+    )
+  }
+
+  allowed <- c("reading", "interpretation")
+  unknown <- setdiff(block_names, allowed)
+  if (length(unknown) > 0L) {
+    stop(
+      sprintf(
+        "Unknown QDA prompt override block(s): %s. Allowed blocks are: %s.",
+        paste(sprintf("'%s'", unknown), collapse = ", "),
+        paste(allowed, collapse = ", ")
+      ),
+      call. = FALSE
+    )
+  }
+
+  valid_text <- vapply(
+    prompt_overrides,
+    function(value) {
+      is.character(value) &&
+        length(value) == 1L &&
+        !is.na(value) &&
+        nzchar(trimws(value))
+    },
+    logical(1)
+  )
+  if (any(!valid_text)) {
+    invalid <- names(prompt_overrides)[!valid_text]
+    stop(
+      sprintf(
+        "QDA prompt overrides must be non-empty single character strings: %s.",
+        paste(sprintf("'%s'", invalid), collapse = ", ")
+      ),
+      call. = FALSE
+    )
+  }
+
+  disabled <- setdiff(block_names, default_blocks)
+  if (length(disabled) > 0L) {
+    stop(
+      sprintf(
+        "QDA prompt override(s) target disabled default block(s): %s.",
+        paste(sprintf("'%s'", disabled), collapse = ", ")
+      ),
+      call. = FALSE
+    )
+  }
+
+  prompt_overrides
+}
+
+
 # ===========================================================================
 # Mechanical helpers
 # ===========================================================================
@@ -903,7 +1010,7 @@ validate_qda_inputs <- function(dataset, formul, firstvar, lastvar,
   paste0(
     'Attribute "', .qda_display_label(row$attribute), '" is ',
     direction_word,
-    " than the average sensory profile for this item ",
+    " than for the average product ",
     "(adjusted mean=", .qda_format_number(row$adjusted_mean),
     "; v.test=", .qda_format_number(row$v_test),
     "; p.value=", .qda_format_p(row$p_value),
@@ -948,19 +1055,10 @@ validate_qda_inputs <- function(dataset, formul, firstvar, lastvar,
 
       status_text <- switch(
         selected$status,
-        no_available_markers = paste(
-          "No sensory attribute was retained by the statistical analysis",
-          "for this item under the current significance threshold."
-        ),
-        no_eligible_markers = paste(
-          "No sensory attribute remains after applying the current",
-          "negative-marker policy."
-        ),
-        selection_empty = paste(
-          "No sensory attribute was selected for the LLM under the",
-          "current sampling setting."
-        ),
-        "No sensory attribute is available for interpretation."
+        no_available_markers = "No sensory characteristics are provided for this item. Do not infer a sensory profile from absent information.",
+        no_eligible_markers = "No sensory characteristics are provided for this item. Do not infer a sensory profile from absent information.",
+        selection_empty = "No sensory characteristics are provided for this item. Do not infer a sensory profile from absent information.",
+        "No sensory characteristics are provided for this item. Do not infer a sensory profile from absent information."
       )
 
       prompt_text <- paste0(
@@ -1028,12 +1126,12 @@ validate_qda_inputs <- function(dataset, formul, firstvar, lastvar,
 # Prompt builders
 # ===========================================================================
 
-build_guide_qda <- function(proba = 0.05,
-                            sample.pct = 1,
-                            sample.method = c("stratified", "top"),
-                            drop.negative = FALSE,
-                            prompt_style = c("detailed", "compact"),
-                            product_knowledge = c("known", "unknown")) {
+.build_qda_guide_blocks <- function(proba = 0.05,
+                                    sample.pct = 1,
+                                    sample.method = c("stratified", "top"),
+                                    drop.negative = FALSE,
+                                    prompt_style = c("detailed", "compact"),
+                                    product_knowledge = c("known", "unknown")) {
   prompt_style <- match.arg(prompt_style)
   product_knowledge <- match.arg(product_knowledge)
   sample.method <- match.arg(sample.method)
@@ -1051,75 +1149,162 @@ build_guide_qda <- function(proba = 0.05,
       "current significance threshold (p <= ", proba, ")."
     ),
     paste0(
-      "HIGHER and LOWER describe the relative sensory profile of each ",
-      unit, " compared with the average profile across the evaluated set."
+      "For each sensory attribute, the evaluated ", unit,
+      " is characterized relative to the average product, defined by the ",
+      "average product profile for that attribute across the evaluated set."
     ),
-    "The adjusted mean is the model-adjusted score for the sensory attribute.",
-    "The v.test gives the direction and strength of the retained deviation; smaller p.values indicate stronger statistical evidence."
+    "The average product is a statistical reference profile, not an actual evaluated product.",
+    "Understanding the statistical information:",
+    paste0(
+      "- HIGHER indicates that the adjusted score of the evaluated ", unit,
+      " is significantly higher than that of the average product for the named attribute."
+    ),
+    paste0(
+      "- LOWER indicates that the adjusted score is significantly lower than that of the ",
+      "average product for the named attribute."
+    ),
+    paste0(
+      "- The adjusted mean is the model-adjusted sensory score for the evaluated ",
+      unit, " and attribute. It is not the deviation from the average product."
+    ),
+    "- The v.test is a signed standardized test statistic. It provides information about the statistical deviation, not sensory intensity or practical importance.",
+    "- The p.value quantifies statistical evidence against the corresponding null hypothesis. It does not measure sensory intensity or substantive importance.",
+    paste0(
+      "Each comparison concerns one sensory attribute. Do not compare adjusted means across different attributes as though they were measurements of the same sensory characteristic."
+    ),
+    "Role of the study context:",
+    "The introduction provides the scientific and experimental context for interpreting the results.",
+    "It may inform the substantive meaning of the sensory characteristics but does not provide additional statistical evidence.",
+    "The statistical results establish how the product differs from the average product; the study context helps interpret what those differences mean."
   )
 
   selection <- c(
-    paste0(
-      "The LLM receives ", round(100 * sample.pct, 1),
-      "% of the eligible retained markers under the current sampling setting."
-    ),
-    if (identical(sample.method, "stratified") && sample.pct < 1) {
-      paste(
-        "The retained subset is selected deterministically using an anchor +",
-        "exploration strategy: the strongest retained markers form the",
-        "statistical backbone, while some lower-ranked retained markers are",
-        "included to preserve potentially informative sensory nuances."
-      )
-    } else if (identical(sample.method, "top") && sample.pct < 1) {
-      "The retained subset contains the statistically strongest eligible markers."
-    } else {
-      "All eligible retained markers are shown, so the sampling method has no effect."
-    },
-    if (isTRUE(drop.negative)) {
-      "Markers LOWER than the average profile are intentionally excluded from the LLM evidence."
-    } else {
-      "Both HIGHER and LOWER retained markers are eligible for the LLM evidence."
-    },
-    "Do not treat an undisplayed attribute as evidence that the attribute is average: it may be absent because it was not statistically retained or because of the prompt-selection settings."
+    "An attribute not shown in the evidence must not automatically be interpreted as absent, average, unimportant, or non-discriminating.",
+    "Do not infer a sensory profile from absent information.",
+    "When the sensory scoring scale is not specified, use relative interpretations rather than unsupported absolute intensity categories."
   )
 
   epistemic <- c(
-    "Interpret the retained attributes as a sensory profile: first identify the coherent pattern formed by the bundle, then use individual facts to justify that interpretation.",
-    "Do not invent sensory attributes that are not supported by the displayed evidence.",
-    "Do not turn associations into causal explanations.",
+    "Build an overall sensory interpretation from the retained attributes together instead of merely listing them.",
+    "Identify meaningful relationships among their sensory meanings and propose an overall description supported by the displayed results.",
+    "Where relevant, distinguish or connect sensory dimensions such as taste, aroma, and texture.",
+    "A higher-level sensory concept is allowed when it is a reasonable synthesis of several displayed attributes; present this broader sensory characterization as an interpretation, not as a directly measured attribute or an additional measured attribute.",
+    "Do not force a single unifying concept when the evidence is limited or heterogeneous.",
+    "Do not invent sensory notes or unsupported sensory descriptors, change the technical meaning of an attribute, or present a synthesis as a directly measured sensory fact.",
+    "Do not equate statistical significance with sensory intensity, sensory importance, or practical importance.",
+    "Adapt the specificity of the synthesis to the quantity and coherence of the available information.",
+    "Do not claim a multivariate statistical association that was not analyzed.",
+    "Do not infer unsupported hedonic, evaluative, marketing, positioning, or causal claims, including unsupported liking, preference, quality, composition, manufacturing, or market-positioning claims, from the displayed evidence.",
     "If you move beyond direct sensory description, make clear that you are offering an interpretation or hypothesis."
   )
 
+  relative_interpretation <- c(
+    "Interpret every HIGHER/LOWER result relative to the average product.",
+    "Prefer:",
+    "- \"more marked by [attribute]\" for HIGHER;",
+    "- \"less marked by [attribute]\" for LOWER.",
+    "Preserve this relative meaning when building the overall sensory interpretation."
+  )
+
   labels <- if (product_knowledge == "known") {
-    "Product labels are meaningful identifiers. Preserve them and do not rename the products."
+    paste(
+      "Product labels are meaningful identifiers. Preserve them as identifiers.",
+      "A descriptive name may supplement the identifier when requested, but it must not replace the original product label."
+    )
   } else {
     "Stimulus labels are identifiers only. A short descriptive name may be proposed when the sensory evidence is sufficiently coherent."
   }
 
-  if (prompt_style == "compact") {
-    return(
-      paste(
-        c(
-          common[1:2],
-          common[3],
-          selection,
-          epistemic[1:3],
-          labels
-        ),
-        collapse = "\n"
-      )
-    )
+  reading <- if (prompt_style == "compact") {
+    c(common[-1L], selection)
+  } else {
+    c(common[-1L], "", selection)
   }
+
+  interpretation <- if (prompt_style == "compact") {
+    c(epistemic[1:4], relative_interpretation, labels)
+  } else {
+    c(epistemic, relative_interpretation, labels)
+  }
+
+  list(
+    reading = paste(reading, collapse = "\n"),
+    interpretation = paste(interpretation, collapse = "\n")
+  )
+}
+
+
+#' Return the default QDA reading and interpretation blocks
+#'
+#' This helper exposes the exact `reading` and `interpretation` text that
+#' [nail_qda()] would construct for the supplied prompt settings. It is useful
+#' when preparing a complete replacement with `prompt_overrides`.
+#'
+#' @param proba Significance threshold used in the reading instructions.
+#' @param sample.pct Proportion of retained markers shown to the LLM.
+#' @param sample.method Marker-selection strategy, either `"stratified"` or
+#'   `"top"`.
+#' @param drop.negative Whether lower-than-average markers are excluded from
+#'   the LLM evidence.
+#' @param prompt_style Either `"detailed"` or `"compact"`.
+#' @param product_knowledge Either `"known"` for meaningful product labels or
+#'   `"unknown"` for anonymous stimulus labels.
+#' @return A named list with the character elements `reading` and
+#'   `interpretation`.
+#' @examples
+#' qda_defaults <- nail_qda_default_blocks(
+#'   proba = 0.05,
+#'   sample.pct = 1,
+#'   sample.method = "stratified",
+#'   product_knowledge = "known"
+#' )
+#' names(qda_defaults)
+#' cat(substr(qda_defaults$reading, 1, 300), "\n")
+#' @export
+nail_qda_default_blocks <- function(proba = 0.05,
+                                    sample.pct = 1,
+                                    sample.method = c("stratified", "top"),
+                                    drop.negative = FALSE,
+                                    prompt_style = c("detailed", "compact"),
+                                    product_knowledge = c("known", "unknown")) {
+  assert_proportion(proba, "proba")
+  assert_proportion(sample.pct, "sample.pct")
+  assert_single_logical(drop.negative, "drop.negative")
+
+  sample.method <- match.arg(sample.method)
+  prompt_style <- match.arg(prompt_style)
+  product_knowledge <- match.arg(product_knowledge)
+
+  .build_qda_guide_blocks(
+    proba = proba,
+    sample.pct = sample.pct,
+    sample.method = sample.method,
+    drop.negative = drop.negative,
+    prompt_style = prompt_style,
+    product_knowledge = product_knowledge
+  )[c("reading", "interpretation")]
+}
+build_guide_qda <- function(proba = 0.05,
+                            sample.pct = 1,
+                            sample.method = c("stratified", "top"),
+                            drop.negative = FALSE,
+                            prompt_style = c("detailed", "compact"),
+                            product_knowledge = c("known", "unknown")) {
+  blocks <- .build_qda_guide_blocks(
+    proba = proba,
+    sample.pct = sample.pct,
+    sample.method = sample.method,
+    drop.negative = drop.negative,
+    prompt_style = prompt_style,
+    product_knowledge = product_knowledge
+  )
 
   paste(
     c(
-      common,
+      "## How to Read the Evidence",
+      blocks$reading,
       "",
-      selection,
-      "",
-      epistemic,
-      "",
-      labels
+      blocks$interpretation
     ),
     collapse = "\n"
   )
@@ -1138,7 +1323,8 @@ build_request_qda <- function(isolate_groups = FALSE,
         paste(
           "Using only the evidence below, interpret this product as a coherent relative sensory profile.",
           "Identify the dominant sensory pattern, distinguish central from secondary evidence, and explain what makes the product distinctive relative to the average product profile.",
-          "Do not rename the product and do not claim specific pairwise differences that are not shown.",
+          "Preserve the product label as its identifier; a descriptive name, when requested, supplements rather than replaces it.",
+          "Do not claim specific pairwise differences that are not shown.",
           sep = "\n"
         )
       )
@@ -1190,7 +1376,7 @@ build_conclusion_qda <- function(isolate_groups = FALSE,
           "End with:",
           "1. **Core sensory profile** - one concise synthesis of the product.",
           "2. **Main supporting evidence** - the most important retained sensory facts.",
-          "3. **Distinctive interpretation** - what this profile suggests relative to the evaluated set, without renaming the product.",
+          "3. **Distinctive interpretation** - what this profile suggests relative to the evaluated set, without replacing the product identifier.",
           "",
           "# Output format",
           "Your output must be **formatted using valid Quarto Markdown**.",
@@ -1241,6 +1427,338 @@ build_conclusion_qda <- function(isolate_groups = FALSE,
     "# Output format",
     "Your output must be **formatted using valid Quarto Markdown**.",
     sep = "\n"
+  )
+}
+
+
+.build_qda_local_task <- function(product_name = NULL,
+                                  isolate_groups = FALSE,
+                                  product_knowledge = c("known", "unknown"),
+                                  evidence_status = NULL,
+                                  no_evidence_products = character(0)) {
+  product_knowledge <- match.arg(product_knowledge)
+
+  if (!isTRUE(isolate_groups)) {
+    lines <- c(
+        "This prompt addresses the complete evaluated set of products or stimuli shown below.",
+        "Interpret the complete set as coherent sensory profiles and compare their supported patterns.",
+        "Do not treat this as a single-product prompt."
+    )
+    if (length(no_evidence_products) > 0L) {
+      lines <- c(
+        lines,
+        paste0(
+          "No sensory characteristics are provided for: ",
+          paste(sprintf('"%s"', no_evidence_products), collapse = ", "),
+          ". Do not infer a sensory profile from absent information."
+        )
+      )
+    }
+    return(paste(lines, collapse = "\n"))
+  }
+
+  unit <- if (identical(product_knowledge, "known")) {
+    "product"
+  } else {
+    "stimulus"
+  }
+
+  identifier_rule <- if (identical(product_knowledge, "known")) {
+    paste0("Preserve \"", product_name, "\" as its product identifier.")
+  } else {
+    paste0(
+      "Treat \"", product_name,
+      "\" as an identifier; propose a descriptive sensory name only if supported."
+    )
+  }
+
+  lines <- c(
+    paste0(
+      "This prompt addresses only ", unit, " \"", product_name,
+      "\" as part of the overall analytical request."
+    ),
+    paste0(
+      "Describe its sensory profile relative to the average product using the evidence provided.",
+      " Do not describe other products whose evidence is not shown."
+    ),
+    identifier_rule
+  )
+
+  if (length(evidence_status) == 1L &&
+      !identical(unname(evidence_status[[1L]]), "ready")) {
+    lines <- c(
+      lines,
+      "No sensory characteristics are provided for this item. Do not infer a sensory profile from absent information."
+    )
+  }
+
+  paste(lines, collapse = "\n")
+}
+
+
+.format_qda_output_block <- function(conclusion,
+                                     conclusion_supplied = FALSE) {
+  if (is.null(conclusion) || !nzchar(trimws(conclusion))) {
+    stop("QDA final interpretation requirements cannot be empty.", call. = FALSE)
+  }
+
+  body <- conclusion
+  if (!isTRUE(conclusion_supplied)) {
+    body <- sub("^# Final Summary Task\\s*", "", body)
+  }
+
+  body
+}
+
+
+.qda_no_evidence_output_instruction <- function(output,
+                                                evidence_status,
+                                                isolate_groups = FALSE,
+                                                product_knowledge = c(
+                                                  "known",
+                                                  "unknown"
+                                                ),
+                                                conclusion_supplied = FALSE) {
+  product_knowledge <- match.arg(product_knowledge)
+  evidence_status <- as.character(evidence_status)
+
+  if (length(evidence_status) == 0L ||
+      all(!is.na(evidence_status) & evidence_status == "ready")) {
+    return(output)
+  }
+
+  if (!isTRUE(conclusion_supplied) && isTRUE(isolate_groups)) {
+    unit <- if (identical(product_knowledge, "known")) {
+      "product"
+    } else {
+      "stimulus"
+    }
+
+    return(
+      paste(
+        paste0(
+          "For this ", unit,
+          ", do not provide a sensory profile when no sensory characteristics",
+          " are provided."
+        ),
+        "End with:",
+        "1. **Evidence status** - state that no evidence-based sensory profile can be given from the displayed information and repeat the reason shown in the evidence.",
+        "2. **Main supporting evidence** - state that no sensory characteristics are provided.",
+        "3. **Descriptive name** - `none`.",
+        "",
+        "# Output format",
+        "Your output must be **formatted using valid Quarto Markdown**.",
+        sep = "\n"
+      )
+    )
+  }
+
+  if (!isTRUE(conclusion_supplied) && !isTRUE(isolate_groups)) {
+    output_lines <- strsplit(output, "\n", fixed = TRUE)[[1L]]
+    profile_line <- grep(
+      "^1[.] \\*\\*A short profile of each (product|stimulus)\\*\\*[.]$",
+      output_lines,
+      perl = TRUE
+    )
+    if (length(profile_line) == 1L) {
+      unit <- if (grepl("product", output_lines[[profile_line]])) {
+        "product"
+      } else {
+        "stimulus"
+      }
+      output_lines[[profile_line]] <- paste0(
+        "1. **A short profile of each ", unit,
+        " with sensory evidence**; for an item without provided sensory characteristics,",
+        " state that no evidence-based sensory profile can be given from the displayed information and use `none`."
+      )
+      output <- paste(output_lines, collapse = "\n")
+    }
+  }
+
+  paste(
+    output,
+    "",
+    "For any item whose evidence section says that no sensory characteristics are provided, state that no evidence-based sensory profile can be given from the displayed information instead of providing a sensory profile, distinctive interpretation, or descriptive name. This exception takes precedence over the corresponding profile item above.",
+    "Use `none` for the corresponding reusable metadata fields.",
+    sep = "\n"
+  )
+}
+
+
+.render_qda_prompt_blocks <- function(blocks,
+                                      isolate_groups = FALSE) {
+  section_values <- list(
+    c("# Introduction", blocks$context),
+    if (!is.null(blocks$reading)) {
+      c("## How to Read the Evidence", blocks$reading)
+    },
+    c("# Analytical Question", blocks$question),
+    if (!is.null(blocks$interpretation)) {
+      c("## Interpretation Rules", blocks$interpretation)
+    },
+    if (!is.null(blocks$local_task)) {
+      c(
+        if (isTRUE(isolate_groups)) "# Local Task" else "# Global Task",
+        blocks$local_task
+      )
+    },
+    c("# Data", blocks$evidence),
+    c("## Reusable NaileR Metadata", blocks$reusable),
+    c("# Final Interpretation Requirements", blocks$output)
+  )
+
+  section_values <- Filter(
+    function(value) !is.null(value) && length(value) > 0L,
+    section_values
+  )
+
+  normalize_blank_lines(
+    paste(
+      vapply(
+        section_values,
+        function(value) paste(value, collapse = "\n\n"),
+        character(1)
+      ),
+      collapse = "\n\n---\n\n"
+    )
+  )
+}
+
+
+.build_qda_prompt_bundle <- function(semantic_facing_evidence,
+                                     context,
+                                     question,
+                                     interpretation,
+                                     reusable,
+                                     output,
+                                     isolate_groups = FALSE,
+                                     product_knowledge = c("known", "unknown"),
+                                     default_blocks = c(
+                                       "reading",
+                                       "interpretation",
+                                       "local_task"
+                                     )) {
+  product_knowledge <- match.arg(product_knowledge)
+  default_blocks <- validate_qda_default_blocks(default_blocks)
+  product_names <- names(semantic_facing_evidence$products)
+
+  evidence_status <- stats::setNames(
+    vapply(
+      semantic_facing_evidence$products,
+      function(product) product$status,
+      character(1)
+    ),
+    product_names
+  )
+  no_evidence_products <- names(evidence_status)[evidence_status != "ready"]
+
+  if (length(product_names) == 0L) {
+    stop(
+      "No QDA product evidence is available for prompt construction.",
+      call. = FALSE
+    )
+  }
+
+  reusable_for <- function(unit_name) {
+    value <- if (is.list(reusable)) {
+      reusable[[unit_name]]
+    } else {
+      reusable
+    }
+
+    sub(
+      "^## Reusable product interpretation metadata\\s*",
+      "",
+      value
+    )
+  }
+
+  output_for <- function(unit_name) {
+    if (is.list(output)) {
+      output[[unit_name]]
+    } else {
+      output
+    }
+  }
+
+  make_blocks <- function(product_name, evidence) {
+    blocks <- list(
+      context = context,
+      reading = if ("reading" %in% default_blocks) interpretation$reading else NULL,
+      question = question,
+      interpretation = if ("interpretation" %in% default_blocks) {
+        interpretation$interpretation
+      } else {
+        NULL
+      },
+      local_task = if ("local_task" %in% default_blocks) {
+        .build_qda_local_task(
+          product_name = product_name,
+          isolate_groups = isolate_groups,
+          product_knowledge = product_knowledge,
+          evidence_status = if (is.null(product_name)) {
+            evidence_status
+          } else {
+            evidence_status[[product_name]]
+          },
+          no_evidence_products = no_evidence_products
+        )
+      } else {
+        NULL
+      },
+      evidence = evidence,
+      reusable = reusable_for(
+        if (is.null(product_name)) "portfolio" else product_name
+      ),
+      output = output_for(
+        if (is.null(product_name)) "portfolio" else product_name
+      )
+    )
+
+    blocks
+  }
+
+  if (!isTRUE(isolate_groups)) {
+    evidence <- paste(
+      vapply(
+        product_names,
+        function(product_name) {
+          semantic_facing_evidence$products[[product_name]]$prompt_text
+        },
+        character(1)
+      ),
+      collapse = "\n\n---\n\n"
+    )
+    blocks <- list(
+      portfolio = make_blocks(
+        product_name = NULL,
+        evidence = evidence
+      )
+    )
+  } else {
+    blocks <- stats::setNames(
+      lapply(
+        product_names,
+        function(product_name) {
+          make_blocks(
+            product_name = product_name,
+            evidence = semantic_facing_evidence$products[[product_name]]$prompt_text
+          )
+        }
+      ),
+      product_names
+    )
+  }
+
+  prompts <- lapply(
+    blocks,
+    .render_qda_prompt_blocks,
+    isolate_groups = isolate_groups
+  )
+
+  list(
+    blocks = blocks,
+    prompts = prompts
   )
 }
 
@@ -1327,6 +1845,7 @@ get_prompt_qda <- function(semantic_facing_evidence,
                                   product_profiles,
                                   interpretation_evidence,
                                   semantic_facing_evidence,
+                                  prompt_blocks,
                                   prompts,
                                   responses,
                                   decat_result,
@@ -1357,6 +1876,7 @@ get_prompt_qda <- function(semantic_facing_evidence,
   attr(x, "product_interpretations") <- product_interpretations
   attr(x, "interpretation_evidence") <- interpretation_evidence
   attr(x, "semantic_facing_evidence") <- semantic_facing_evidence
+  attr(x, "qda_prompt_blocks") <- prompt_blocks
   attr(x, "qda_prompts") <- prompt_list
 
   # Temporary compatibility views for the current qda_space implementation.
@@ -1385,95 +1905,346 @@ get_prompt_qda <- function(semantic_facing_evidence,
 # Main
 # ===========================================================================
 
-#' Interpret QDA data using evidence-first sensory profiles
+#' Describe and compare sensory profiles
 #'
-#' `nail_qda()` first computes a canonical R-derived sensory profile for every
-#' product or stimulus using [SensoMineR::decat()]. The statistical evidence is
-#' kept separate from the subset shown to the LLM. The LLM then interprets
-#' explicit sensory facts derived from the selected evidence.
+#' `nail_qda()` helps you understand **which sensory characteristics distinguish products**. It first calculates the sensory profiles in R with `SensoMineR::decat()`. It then prepares a prompt so a large language model (LLM) can describe each product or compare several products. The LLM interprets the results calculated by R; it does not calculate the sensory statistics.
+#' @param dataset Data frame containing product IDs, panel/design factors and numeric sensory scores.
+#' @param formul Model applied to each sensory score, for example `"~Product+Panelist"`. The first right-hand-side term must be the product factor.
+#' @param firstvar Column number of the first sensory score.
+#' @param lastvar Column number of the last sensory score. Sensory columns must be consecutive.
+#' @param introduction Study context added to the prompt, such as products, panel and scale. Default context when `NULL`.
+#' @param request What you want to understand about the sensory profiles. A default question is provided when `NULL`.
+#' @param conclusion Instructions for the final answer. Default instructions are provided when `NULL`.
+#' @param product_knowledge `"known"`: meaningful product labels (default); `"unknown"`: anonymous stimulus identifiers. This changes instructions, not statistical evidence.
+#' @param isolate.groups `FALSE` (default): one prompt comparing products; `TRUE`: a separate prompt for each product.
+#' @param proba Significance threshold passed to `SensoMineR::decat()`, default `0.05`.
+#' @param sample.pct Share of eligible sensory markers sent to the LLM, default `1` (all eligible markers). Does not sample data rows.
+#' @param sample.method `"stratified"` (default) combines strong and some lower-ranked markers; `"top"` retains the strongest markers.
+#' @param drop.negative `TRUE` excludes below-reference sensory markers from the prompt, not from `product_profiles`. Default `FALSE`.
+#' @param prompt_style `"detailed"` (default) or `"compact"` LLM instructions. Does not change the sensory statistics.
+#' @param default_blocks Optional instruction blocks: `"reading"`, `"interpretation"`, `"local_task"`; all three are enabled by default.
+#' @param prompt_overrides Advanced named list replacing a complete enabled `reading` and/or `interpretation` block; the defaults are not automatically retained.
+#' @param provider LLM provider: `"ollama"` (default) or `"gemini"`.
+#' @param model LLM name. When omitted, `"llama3"` for Ollama or `"gemini-2.5-flash"` for Gemini. Explicit model names are respected.
+#' @param generate `FALSE` (default): prepare prompts only; `TRUE`: ask the LLM to interpret.
+#' @param ... Extra provider-specific generation options. Unknown or incompatible options cause an error even in preview mode.
+#' @details
+#' ## What it does
 #'
-#' The canonical `product_profiles` object is invariant to `generate`,
-#' `isolate.groups`, `sample.pct`, `sample.method`, `drop.negative`,
-#' `prompt_style`, and `product_knowledge`. These arguments only affect the
-#' interpretation layer.
+#' Start with a data frame containing the products or stimuli, the people who assessed them, any relevant design factors (such as the session), and their **numeric sensory ratings**. For example, panelists might rate the sweetness, bitterness, firmness and aroma of several chocolates.
 #'
-#' @param dataset A data frame containing the product factor, panelist/design
-#'   variables, and quantitative sensory attributes.
-#' @param formul The analysis-of-variance model evaluated for each sensory
-#'   attribute. The first right-hand-side term is treated as the product factor.
-#' @param firstvar Index of the first sensory attribute.
-#' @param lastvar Index of the last sensory attribute.
-#' @param introduction Optional introduction included in the LLM prompt.
-#' @param request Optional user request included in the LLM prompt.
-#' @param conclusion Optional output-instruction block.
-#' @param model Model name for the selected provider.
-#' @param provider LLM backend. Currently `"ollama"` or `"gemini"`.
-#' @param isolate.groups If `FALSE`, one joint portfolio prompt is built. If
-#'   `TRUE`, one independent prompt is built per product/stimulus.
-#' @param drop.negative If `TRUE`, sensory markers below the average profile
-#'   remain in the canonical evidence but are excluded from the LLM evidence.
-#' @param proba Significance threshold passed to [SensoMineR::decat()].
-#' @param sample.pct Proportion of eligible retained markers included in the
-#'   LLM evidence. Selection is deterministic and does not alter
-#'   `product_profiles`.
-#' @param sample.method Marker-selection strategy when `sample.pct < 1`.
-#'   `"stratified"` (default) uses an anchor + exploration strategy: the
-#'   strongest retained markers form the statistical backbone and the remaining
-#'   slots sample lower-ranked retained evidence. When the anchor contains only
-#'   one direction, the strongest opposite-direction marker is prioritized when
-#'   available. `"top"` keeps only the statistically strongest eligible markers.
-#' @param prompt_style Either `"detailed"` or `"compact"`.
-#' @param product_knowledge Either `"known"` for meaningful product names or
-#'   `"unknown"` for identifier-like stimulus labels.
-#' @param generate If `FALSE`, build prompt(s) without calling an LLM. If
-#'   `TRUE`, call the selected backend.
-#' @param ... Additional provider-specific generation arguments.
+#' For every sensory attribute, NaileR uses the model specified in `formul` and calls [SensoMineR::decat()] to obtain **adjusted means** and the characteristics associated with each product. The complete result is kept in `product_profiles`, even when you choose to show the LLM only part of it.
 #'
-#' @return For backward compatibility, the outer return type remains:
-#'   a prompt string or named list of prompts when `generate = FALSE`, and a
-#'   backend data frame or named list of backend data frames when
-#'   `generate = TRUE`.
+#' This is a **sensory description**, not a preference test. A chocolate with a higher bitterness score is not necessarily a better or worse chocolate.
 #'
-#'   The following analytical artifacts are attached:
+#' ## Describe the study design
 #'
-#'   * `product_profiles`: canonical R evidence, including adjusted means for
-#'     every sensory attribute and retained `decat()` markers.
-#'   * `product_interpretations`: reusable PASS1 LLM interpretations for each
-#'     product/stimulus, linked to the evidence IDs actually shown to the LLM.
-#'     When generation has not run, status is `not_generated`; malformed
-#'     reusable blocks are marked `parse_failed` rather than reconstructed.
-#'   * `interpretation_evidence`: deterministic subset selected for the LLM.
-#'   * `semantic_facing_evidence`: explicit factual sensory statements.
-#'   * `llm_io`: exact prompts and raw LLM responses used by
-#'     [nail_prompt()] and [nail_response()].
-#'   * `decat_result`: original standardized `decat()` result.
-#'   * `qda_settings`: execution settings.
+#' Three arguments identify the data to analyse:
 #'
-#'   `profile_summary` is retained temporarily as a deprecated compatibility
-#'   view for older workflows. It is not canonical QDA evidence and is not
-#'   used by the rebuilt [nail_qda_space()] implementation.
+#' - `dataset`: your data frame, with product and panel information and sensory measurements.
+#' - `formul`: the model for each sensory attribute. For example, `"~Product+Panelist"` includes the product and panelist effects; `"~Product+Panelist+Session"` also accounts for a session factor. **The first term on the right-hand side must be the product factor.** Choose the model to match your actual experimental design.
+#' - `firstvar` and `lastvar`: the numbers of the first and last **sensory measurement columns**. These columns must be consecutive; `lastvar` defaults to the last column.
 #'
+#' The formula is used for statistical estimation in R, not as instructions to the LLM.
+#'
+#' ## How to read the sensory evidence
+#'
+#' - **Adjusted means**: the estimated average score for each product and sensory attribute, taking into account the factors in the model.
+#' - **Higher or lower characteristics**: a product may have a higher or lower adjusted score for an attribute than the reference mean across the studied products. These are **relative descriptions**, not claims about quality or preference.
+#' - **Statistically selected characteristics**: `decat()` identifies the descriptors retained under the chosen significance threshold (`proba`, default `0.05`). A small p-value is not a measure of how important an attribute is to consumers.
+#'
+#' For example, “Product A is more bitter and less sweet” describes a pattern of measured sensory intensities. It does **not** show that people dislike A, explain why it tastes that way, or prove that bitterness causes a preference.
+#'
+#' ## Describe products separately or together
+#'
+#' - `isolate.groups = FALSE` (default): prepare **one joint prompt** with the selected sensory characteristics of all products. This is useful for comparisons.
+#' - `isolate.groups = TRUE`: prepare **one prompt per product**, so the LLM can describe each product without seeing the other products' detailed profiles in that prompt.
+#'
+#' This choice changes the interpretation, **not the statistical results**. A joint interpretation is one LLM request, not a combination of separately generated descriptions.
+#'
+#' ## How much evidence should the LLM see?
+#'
+#' - `proba` sets the significance threshold used by `decat()` **when calculating the statistical profiles**.
+#' - `sample.pct` (default `1`) sets the share of **eligible sensory markers** sent to the LLM. It does **not** sample panelists or product rows.
+#' - `sample.method = "top"` keeps the strongest eligible markers. `"stratified"` (default) keeps strong markers and includes some lower-ranked ones, potentially from the opposite direction.
+#' - `drop.negative = TRUE` hides **below-reference** sensory markers from the prompt. It does not erase these results from `product_profiles`. Keeping both higher and lower characteristics is often important for a balanced description.
+#'
+#' `sample.pct`, `sample.method` and `drop.negative` affect the **evidence shown to the LLM**, not the complete statistical profile. The retained markers originate from `decat()`; NaileR does not ask the LLM to estimate them.
+#'
+#' ## Explain the context without imposing an interpretation
+#'
+#' - `introduction` explains the products, evaluation scale, panel and study context.
+#' - `request` states the scientific question, such as “Describe the sensory differences among the chocolates.”
+#' - `conclusion` specifies the expected form of the answer.
+#' - `product_knowledge = "known"` (default) means product labels are meaningful names. With `"unknown"`, labels are treated as **anonymous stimulus IDs**; any descriptive nickname suggested by the LLM must be supported by the displayed sensory pattern. Neither setting gives the model additional verified product knowledge.
+#' - `prompt_style` chooses `"detailed"` (default) or `"compact"` instructions.
+#'
+#' Context helps the LLM understand the study; **it is not statistical evidence**. The model must not invent descriptors, product ingredients, causes or preferences that the data do not establish.
+#'
+#' For advanced use, `default_blocks` selects optional prompt instructions (`reading`, `interpretation`, `local_task`). `prompt_overrides` **replaces** the complete `reading` and/or `interpretation` block when enabled. Replacing a block can remove safeguards. Use [nail_qda_default_blocks()] to retrieve and extend the default wording instead of silently losing it.
+#'
+#' ## Preview the analysis before asking an LLM
+#'
+#' With `generate = FALSE` (default), no LLM is contacted: NaileR prepares the prompts and keeps the complete statistical evidence for inspection. Use [nail_evidence()] to inspect the evidence, [nail_prompt()] to read the exact prompt, and [nail_prompt_blocks()] to inspect its instructions. With `generate = TRUE`, it sends the prompt to the selected provider and model; use [nail_response()] to read the LLM response.
+#'
+#' An interpretation generated by an LLM is a proposal to review against the measured results. Its wording does not constitute a new statistical test or proof of scientific validity.
+#' @return The main result depends on the two options `generate` and `isolate.groups`:
+#'
+#' - With `generate = FALSE`, a **named list of prompts**: one entry named `portfolio` when all products are considered together, or one entry per product when analysed separately.
+#' - With `generate = TRUE`, a **single backend data frame** for a joint interpretation, or a **named list of backend data frames** for separate interpretations.
+#'
+#' In both cases, the result also carries useful **attributes**, rather than ordinary `$` columns:
+#'
+#' - `product_profiles`: **complete sensory evidence** computed in R, with adjusted means for all selected sensory attributes and retained markers from `decat()` (including p-values and `v.test` when supplied).
+#' - `interpretation_evidence`: the subset of sensory markers chosen for the prompt.
+#' - `semantic_facing_evidence`: plain-language statements based on those selected markers.
+#' - `product_interpretations`: structured product interpretations and their status. Without generation, the status is `"not_generated"`; a failed parse or insufficient evidence is identified rather than presented as a validated description.
+#' - `qda_prompt_blocks`: ordered instruction blocks used to build the prompts.
+#' - `llm_io`: exact prompts and raw responses, if generated.
+#' - `decat_result`: retained original statistical result.
+#' - `qda_settings`: settings used for the analysis.
+#' - `profile_summary`: older compatibility view; not the canonical statistical evidence.
+#'
+#' Use [nail_evidence()] to inspect the statistical evidence, [nail_prompt()] to inspect the prompt, [nail_prompt_blocks()] to inspect its instructions, and [nail_response()] after generation. The `product_interpretations` attribute is intended for use in subsequent workflows, but its content must still be checked against the statistical evidence.
+#' @seealso [SensoMineR::decat()], [nail_qda_default_blocks()], [nail_qda_interpretation()], [nail_qda_space()], [nail_evidence()], [nail_prompt()], [nail_prompt_blocks()], [nail_response()]
 #' @export
+#' @examples
+#' # The examples below build previews only: no LLM call is made.
+#'
+#' ## 1. Chocolates: compare sensory profiles
+#' # Question: which sensory descriptors distinguish each product from the
+#' # mean profile of the products?
+#' data(chocolates, package = "SensoMineR")
+#'
+#' chocolate_preview <- nail_qda(
+#'   dataset = sensochoc,
+#'   formul = "~Product+Panelist",
+#'   firstvar = 5,
+#'   lastvar = 18,
+#'   isolate.groups = TRUE,
+#'   sample.pct = 1,
+#'   generate = FALSE
+#' )
+#'
+#' chocolate_evidence <- nail_evidence(chocolate_preview)
+#' chocolate_prompt <- nail_prompt(chocolate_preview, print = FALSE)
+#' chocolate_evidence
+#' chocolate_prompt
+#'
+#' # HIGHER and LOWER are relative to the product mean. They are not
+#' # overall quality scores.
+#'
+#' ## 2. Chocolates: prepare one joint prompt
+#' chocolate_joint <- nail_qda(
+#'   dataset = sensochoc,
+#'   formul = "~Product+Panelist",
+#'   firstvar = 5,
+#'   lastvar = 18,
+#'   isolate.groups = FALSE,
+#'   sample.pct = 1,
+#'   generate = FALSE
+#' )
+#' nail_evidence(chocolate_joint)
+#' nail_prompt(chocolate_joint, print = FALSE)
+#' # The joint option keeps the same sensory evidence in one prompt.
+#'
+#' ## 3. Strawberries: a repeated-panel design and a joint prompt
+#' data(qda_strawberries)
+#' strawberry_preview <- nail_qda(
+#'   dataset = qda_strawberries,
+#'   formul = "~Product+Panelist+Session",
+#'   firstvar = 4,
+#'   lastvar = 13,
+#'   product_knowledge = "unknown",
+#'   isolate.groups = FALSE,
+#'   generate = FALSE
+#' )
+#' nail_evidence(strawberry_preview)
+#' cat(substr(nail_prompt(strawberry_preview, print = FALSE), 1, 700), "\n")
+#'
+#' ## 4. Apples: preserve clarified skin descriptor labels
+#' data(qda_apples)
+#' apple_preview <- nail_qda(
+#'   dataset = qda_apples,
+#'   formul = "~Product+Panelist+Session",
+#'   firstvar = 4,
+#'   lastvar = 27,
+#'   product_knowledge = "unknown",
+#'   generate = FALSE
+#' )
+#' apple_evidence <- nail_evidence(apple_preview)
+#' apple_prompt <- nail_prompt(apple_preview, print = FALSE)
+#' apple_attributes <- apple_evidence$products[[1L]]$adjusted_means$attribute
+#' stopifnot("Texture_SkinResistance" %in% apple_attributes,
+#'           "Texture_SkinThickness" %in% apple_attributes)
+#' cat(substr(apple_prompt, 1, 700), "\n")
+#'
+#' ## 5. Perfumes: inspect product names after Latin-1 decoding
+#' data(qda_perfumes)
+#' perfume_preview <- nail_qda(
+#'   dataset = qda_perfumes,
+#'   formul = "~Product+Panelist+Session",
+#'   firstvar = 4,
+#'   lastvar = 15,
+#'   product_knowledge = "known",
+#'   drop.negative = TRUE,
+#'   generate = FALSE
+#' )
+#' nail_evidence(perfume_preview)
+#' cat(substr(nail_prompt(perfume_preview, print = FALSE), 1, 700), "\n")
+#'
+#' ## 6. Melons: no artificial Session factor
+#' data(qda_melons)
+#' melon_preview <- nail_qda(
+#'   dataset = qda_melons,
+#'   formul = "~Product+Panelist",
+#'   firstvar = 3,
+#'   lastvar = 12,
+#'   product_knowledge = "unknown",
+#'   isolate.groups = TRUE,
+#'   generate = FALSE
+#' )
+#' melon_product <- names(nail_evidence(melon_preview)$products)[[1L]]
+#' nail_evidence(melon_preview, select = melon_product)
+#' cat(substr(nail_prompt(melon_preview, select = melon_product, print = FALSE),
+#'           1, 700), "\n")
+#'
+#' ## 7. Add scientific context without changing the evidence
+#' strawberry_context <- paste(
+#'   "This sensory study compares four strawberry products evaluated by a panel",
+#'   "over two observed sessions. The descriptors cover appearance, odor,",
+#'   "texture, taste, and flavor."
+#' )
+#' strawberry_context_preview <- nail_qda(
+#'   dataset = qda_strawberries,
+#'   formul = "~Product+Panelist+Session",
+#'   firstvar = 4,
+#'   lastvar = 13,
+#'   introduction = strawberry_context,
+#'   request = paste(
+#'     "Describe the overall sensory profile of each strawberry product by",
+#'     "grouping related attributes together. Keep HIGHER and LOWER relative",
+#'     "to the mean profile of the products and do not infer preference or cause."
+#'   ),
+#'   generate = FALSE
+#' )
+#' identical(
+#'   nail_evidence(strawberry_preview),
+#'   nail_evidence(strawberry_context_preview)
+#' )
+#'
+#' ## 8. Generate and inspect a response when a backend is configured
+#' \dontrun{
+#' strawberry_generated <- nail_qda(
+#'   dataset = qda_strawberries,
+#'   formul = "~Product+Panelist+Session",
+#'   firstvar = 4,
+#'   lastvar = 13,
+#'   introduction = strawberry_context,
+#'   request = "Describe each product from the displayed evidence.",
+#'   provider = "ollama",
+#'   model = "mistral-small3.2",
+#'   isolate.groups = TRUE,
+#'   generate = TRUE
+#' )
+#' nail_response(strawberry_generated, print = FALSE)
+#' nail_prompt(strawberry_generated, print = FALSE)
+#' nail_evidence(strawberry_generated)
+#' }
+#'
+#' ## 9. Keep product identities when product knowledge is unknown
+#' unknown_product_preview <- nail_qda(
+#'   dataset = qda_perfumes,
+#'   formul = "~Product+Panelist+Session",
+#'   firstvar = 4,
+#'   lastvar = 15,
+#'   product_knowledge = "unknown",
+#'   isolate.groups = TRUE,
+#'   generate = FALSE
+#' )
+#' names(nail_evidence(unknown_product_preview)$products)
+#'
+#' ## 10. Compare local and joint prompt contracts
+#' local_strawberry <- nail_qda(
+#'   dataset = qda_strawberries,
+#'   formul = "~Product+Panelist+Session",
+#'   firstvar = 4,
+#'   lastvar = 13,
+#'   isolate.groups = TRUE,
+#'   generate = FALSE
+#' )
+#' joint_strawberry <- nail_qda(
+#'   dataset = qda_strawberries,
+#'   formul = "~Product+Panelist+Session",
+#'   firstvar = 4,
+#'   lastvar = 13,
+#'   isolate.groups = FALSE,
+#'   generate = FALSE
+#' )
+#' length(nail_prompt(local_strawberry, print = FALSE))
+#' length(nail_prompt(joint_strawberry, print = FALSE))
+#'
+#' ## 11. The melons are retained as a complementary small study
+#' melon_evidence <- nail_evidence(melon_preview)
+#' c("DAI", "DHL", "HL", "KS", "TAKI", "TL3") %in%
+#'   names(melon_evidence$products)
+#'
+#' ## 12. Optional Gemini generation for the chocolate study
+#' # The sensory panel has six products; local generation makes one request
+#' # per product. This opt-in block requires a user-managed GEMINI_API_KEY.
+#' \dontrun{
+#' chocolate_gemini <- nail_qda(
+#'   dataset = sensochoc,
+#'   formul = "~Product+Panelist",
+#'   firstvar = 5,
+#'   lastvar = 18,
+#'   isolate.groups = TRUE,
+#'   provider = "gemini",
+#'   model = "gemini-2.5-flash",
+#'   generate = TRUE
+#' )
+#' nail_evidence(chocolate_gemini)
+#' chocolate_group <- names(nail_evidence(chocolate_gemini)$products)[[1L]]
+#' nail_prompt(chocolate_gemini, select = chocolate_group, print = FALSE)
+#' nail_response(chocolate_gemini, select = chocolate_group, print = FALSE)
+#' }
 nail_qda <- function(dataset, formul, firstvar,
                      lastvar = length(colnames(dataset)),
                      introduction = NULL,
                      request = NULL,
                      conclusion = NULL,
-                     model = "llama3",
-                     provider = c("ollama", "gemini"),
+                     product_knowledge = c("known", "unknown"),
                      isolate.groups = FALSE,
-                     drop.negative = FALSE,
                      proba = 0.05,
                      sample.pct = 1,
                      sample.method = c("stratified", "top"),
+                     drop.negative = FALSE,
                      prompt_style = c("detailed", "compact"),
-                     product_knowledge = c("known", "unknown"),
+                     default_blocks = c(
+                       "reading",
+                       "interpretation",
+                       "local_task"
+                     ),
+                     prompt_overrides = NULL,
+                     provider = c("ollama", "gemini"),
+                     model = "llama3",
                      generate = FALSE,
                      ...) {
+  model_missing <- missing(model)
   prompt_style <- match.arg(prompt_style)
   product_knowledge <- match.arg(product_knowledge)
   provider <- match.arg(provider)
+  model <- .resolve_llm_model(model, provider, model_missing)
+  llm_api_options <- list(...)
+  .validate_llm_api_options(llm_api_options, provider)
   sample.method <- match.arg(sample.method)
+  default_blocks <- validate_qda_default_blocks(default_blocks)
+  prompt_overrides <- validate_qda_prompt_overrides(
+    prompt_overrides,
+    default_blocks
+  )
+
+  conclusion_supplied <- !is.null(conclusion)
 
   validate_qda_inputs(
     dataset = dataset,
@@ -1519,32 +2290,6 @@ nail_qda <- function(dataset, formul, firstvar,
     )
   }
 
-  # The visible PASS1 answer remains free to follow the requested reporting
-  # style, but it also carries a compact hidden product interpretation block
-  # that can be parsed and reused downstream without a second LLM call.
-  conclusion <- paste(
-    conclusion,
-    .build_qda_product_interpretation_instruction(
-      product_knowledge = product_knowledge
-    ),
-    sep = "\n\n"
-  )
-
-  guide <- build_guide_qda(
-    proba = proba,
-    sample.pct = sample.pct,
-    sample.method = sample.method,
-    drop.negative = drop.negative,
-    prompt_style = prompt_style,
-    product_knowledge = product_knowledge
-  )
-
-  prompt_introduction <- paste(
-    introduction,
-    guide,
-    sep = "\n\n---\n\n"
-  )
-
   res_cd <- SensoMineR::decat(
     dataset,
     formul = formul,
@@ -1587,13 +2332,96 @@ nail_qda <- function(dataset, formul, firstvar,
     product_knowledge = product_knowledge
   )
 
-  prompts <- get_prompt_qda(
-    semantic_facing_evidence = semantic_facing_evidence,
-    introduction = prompt_introduction,
-    request = request,
-    conclusion = conclusion,
-    isolate_groups = isolate.groups
+  guide_blocks <- .build_qda_guide_blocks(
+    proba = proba,
+    sample.pct = sample.pct,
+    sample.method = sample.method,
+    drop.negative = drop.negative,
+    prompt_style = prompt_style,
+    product_knowledge = product_knowledge
   )
+  if (!is.null(prompt_overrides)) {
+    guide_blocks[names(prompt_overrides)] <- prompt_overrides
+  }
+
+  evidence_status <- stats::setNames(
+    vapply(
+      semantic_facing_evidence$products,
+      function(product) product$status,
+      character(1)
+    ),
+    names(semantic_facing_evidence$products)
+  )
+
+  reusable_instruction <- .build_qda_product_interpretation_instruction(
+    product_knowledge = product_knowledge,
+    evidence_status = evidence_status
+  )
+
+  output_instruction <- .qda_no_evidence_output_instruction(
+    .format_qda_output_block(
+      conclusion,
+      conclusion_supplied = conclusion_supplied
+    ),
+    evidence_status = evidence_status,
+    isolate_groups = isolate.groups,
+    product_knowledge = product_knowledge,
+    conclusion_supplied = conclusion_supplied
+  )
+
+  if (isTRUE(isolate.groups)) {
+    reusable_instructions <- stats::setNames(
+      lapply(
+        names(evidence_status),
+        function(product_name) {
+          .build_qda_product_interpretation_instruction(
+            product_knowledge = product_knowledge,
+            evidence_status = evidence_status[[product_name]]
+          )
+        }
+      ),
+      names(evidence_status)
+    )
+    output_instructions <- stats::setNames(
+      lapply(
+        names(evidence_status),
+        function(product_name) {
+          .qda_no_evidence_output_instruction(
+            .format_qda_output_block(
+              conclusion,
+              conclusion_supplied = conclusion_supplied
+            ),
+            evidence_status = evidence_status[[product_name]],
+            isolate_groups = TRUE,
+            product_knowledge = product_knowledge,
+            conclusion_supplied = conclusion_supplied
+          )
+        }
+      ),
+      names(evidence_status)
+    )
+  } else {
+    reusable_instructions <- list(
+      portfolio = reusable_instruction
+    )
+    output_instructions <- list(
+      portfolio = output_instruction
+    )
+  }
+
+  prompt_blocks <- .build_qda_prompt_bundle(
+    semantic_facing_evidence = semantic_facing_evidence,
+    context = introduction,
+    question = request,
+    interpretation = guide_blocks,
+    reusable = reusable_instructions,
+    output = output_instructions,
+    isolate_groups = isolate.groups,
+    product_knowledge = product_knowledge,
+    default_blocks = default_blocks
+  )
+
+  prompts <- prompt_blocks$prompts
 
   profile_summary <- .build_profile_summary_compat_qda(
     product_profiles = product_profiles,
@@ -1613,6 +2441,7 @@ nail_qda <- function(dataset, formul, firstvar,
     isolate_groups = isolate.groups,
     prompt_style = prompt_style,
     product_knowledge = product_knowledge,
+    default_blocks = default_blocks,
     generate = generate,
     provider = provider,
     model = model
@@ -1631,6 +2460,7 @@ nail_qda <- function(dataset, formul, firstvar,
         product_profiles = product_profiles,
         interpretation_evidence = interpretation_evidence,
         semantic_facing_evidence = semantic_facing_evidence,
+        prompt_blocks = prompt_blocks$blocks,
         prompts = prompts,
         responses = NULL,
         decat_result = res_cd,
@@ -1641,15 +2471,13 @@ nail_qda <- function(dataset, formul, firstvar,
     )
   }
 
-  extra_args <- list(...)
-
   .call_llm <- function(prompt) {
     backend <- .call_llm_base(
       provider = provider,
       model = model,
       prompt = prompt,
       output = "df",
-      llm_api_options = extra_args
+      llm_api_options = llm_api_options
     )
 
     backend$prompt <- prompt
@@ -1657,7 +2485,9 @@ nail_qda <- function(dataset, formul, firstvar,
   }
 
   if (!isolate.groups) {
-    result <- .call_llm(prompts)
+    # `prompts` is kept as a named list for the public/accessor contract,
+    # but the backend receives the single joint prompt as a character scalar.
+    result <- .call_llm(prompts[[1L]])
 
     return(
       .attach_qda_artifacts(
@@ -1665,6 +2495,7 @@ nail_qda <- function(dataset, formul, firstvar,
         product_profiles = product_profiles,
         interpretation_evidence = interpretation_evidence,
         semantic_facing_evidence = semantic_facing_evidence,
+        prompt_blocks = prompt_blocks$blocks,
         prompts = prompts,
         responses = list(
           portfolio = .qda_backend_response_text(result)
@@ -1691,6 +2522,7 @@ nail_qda <- function(dataset, formul, firstvar,
     product_profiles = product_profiles,
     interpretation_evidence = interpretation_evidence,
     semantic_facing_evidence = semantic_facing_evidence,
+    prompt_blocks = prompt_blocks$blocks,
     prompts = prompts,
     responses = raw_responses,
     decat_result = res_cd,

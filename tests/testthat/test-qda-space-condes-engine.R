@@ -537,12 +537,19 @@ test_that("qda_space final generation calls LLM only at the axis stage", {
     .package = "NaileR"
   )
 
-  space <- nail_qda_space(
-    qda,
-    ncp = 1,
-    min_inertia_pct = 0,
-    generate = TRUE,
-    model = "mock-model"
+  warnings <- character()
+  space <- withCallingHandlers(
+    nail_qda_space(
+      qda,
+      ncp = 1,
+      min_inertia_pct = 0,
+      generate = TRUE,
+      model = "mock-model"
+    ),
+    warning = function(condition) {
+      warnings <<- c(warnings, conditionMessage(condition))
+      invokeRestart("muffleWarning")
+    }
   )
 
   # nail_condes() is always generate = FALSE internally,
@@ -550,6 +557,12 @@ test_that("qda_space final generation calls LLM only at the axis stage", {
   expect_identical(
     call_count,
     1L
+  )
+  expect_length(warnings, 1L)
+  expect_match(
+    warnings[[1L]],
+    "original QDA and PCA/CONDES statistical evidence",
+    fixed = TRUE
   )
 
   expect_identical(
@@ -559,6 +572,95 @@ test_that("qda_space final generation calls LLM only at the axis stage", {
       print = FALSE
     ),
     "Final sensory interpretation of Dim1."
+  )
+})
+
+
+test_that("qda_space does not warn for expert-only interpretations", {
+  qda <- make_qda_space_condes_test_object()
+  interpretations <- attr(
+    qda,
+    "product_interpretations",
+    exact = TRUE
+  )
+  interpretations$products <- lapply(
+    interpretations$products,
+    function(item) {
+      item$source <- "expert"
+      item
+    }
+  )
+  attr(qda, "product_interpretations") <- interpretations
+
+  testthat::local_mocked_bindings(
+    .call_llm_base = function(
+        provider,
+        model,
+        prompt,
+        output,
+        llm_api_options) {
+      data.frame(
+        model = model,
+        response = "Final sensory interpretation of Dim1.",
+        stringsAsFactors = FALSE
+      )
+    },
+    .package = "NaileR"
+  )
+
+  expect_no_warning(
+    nail_qda_space(
+      qda,
+      ncp = 1,
+      min_inertia_pct = 0,
+      generate = TRUE,
+      model = "mock-model"
+    )
+  )
+})
+
+
+test_that("qda_space does not warn without reusable interpretations", {
+  qda <- make_qda_space_condes_test_object()
+  interpretations <- attr(
+    qda,
+    "product_interpretations",
+    exact = TRUE
+  )
+  interpretations$products <- lapply(
+    interpretations$products,
+    function(item) {
+      item$status <- "not_generated"
+      item$core_profile <- NA_character_
+      item
+    }
+  )
+  attr(qda, "product_interpretations") <- interpretations
+
+  testthat::local_mocked_bindings(
+    .call_llm_base = function(
+        provider,
+        model,
+        prompt,
+        output,
+        llm_api_options) {
+      data.frame(
+        model = model,
+        response = "Final sensory interpretation of Dim1.",
+        stringsAsFactors = FALSE
+      )
+    },
+    .package = "NaileR"
+  )
+
+  expect_no_warning(
+    nail_qda_space(
+      qda,
+      ncp = 1,
+      min_inertia_pct = 0,
+      generate = TRUE,
+      model = "mock-model"
+    )
   )
 })
 
@@ -581,5 +683,282 @@ test_that("qda_space defaults to a scaled PCA in rebuilt workflow", {
 
   expect_true(
     isTRUE(evidence$settings$scale_unit)
+  )
+})
+
+
+test_that("qda_space rejects invalid input and non-finite or constant profiles", {
+  qda <- make_qda_space_condes_test_object()
+
+  expect_error(
+    nail_qda_space(qda, ncp = 0, generate = FALSE),
+    "ncp.*integer >= 1"
+  )
+
+  constant_qda <- qda
+  constant_profiles <- attr(
+    constant_qda,
+    "product_profiles",
+    exact = TRUE
+  )
+  constant_profiles$products <- lapply(
+    constant_profiles$products,
+    function(item) {
+      item$adjusted_means$adjusted_mean[
+        item$adjusted_means$attribute == "CocoaF"
+      ] <- 1
+      item
+    }
+  )
+  attr(constant_qda, "product_profiles") <- constant_profiles
+
+  expect_error(
+    nail_qda_space(constant_qda, generate = FALSE),
+    "constant sensory attribute"
+  )
+
+  nonfinite_qda <- qda
+  nonfinite_profiles <- attr(
+    nonfinite_qda,
+    "product_profiles",
+    exact = TRUE
+  )
+  nonfinite_profiles$products[[1L]]$adjusted_means$adjusted_mean[[1L]] <- NA_real_
+  attr(nonfinite_qda, "product_profiles") <- nonfinite_profiles
+
+  expect_error(
+    nail_qda_space(nonfinite_qda, generate = FALSE),
+    "non-finite"
+  )
+
+  invalid_name_qda <- qda
+  invalid_name_profiles <- attr(
+    invalid_name_qda,
+    "product_profiles",
+    exact = TRUE
+  )
+  names(invalid_name_profiles$products)[[1L]] <- ""
+  attr(invalid_name_qda, "product_profiles") <- invalid_name_profiles
+
+  expect_error(
+    nail_qda_space(invalid_name_qda, generate = FALSE),
+    "invalid product names"
+  )
+})
+
+
+test_that("qda_space documents no retained axes and the accessor contract", {
+  qda <- make_qda_space_condes_test_object()
+
+  space <- nail_qda_space(
+    qda,
+    ncp = 2,
+    min_inertia_pct = 100,
+    generate = FALSE
+  )
+  evidence <- nail_evidence(space)
+
+  expect_true(is.character(space))
+  expect_identical(evidence$retained_axes, integer(0))
+  expect_length(evidence$axes, 0L)
+  expect_identical(evidence$metadata$n_retained_axes, 0L)
+  expect_match(
+    nail_prompt(space, print = FALSE),
+    "No PCA dimension reached the minimum inertia threshold",
+    fixed = TRUE
+  )
+  expect_error(
+    nail_response(space, print = FALSE),
+    "No LLM response is available"
+  )
+})
+
+
+test_that("qda_space caps ncp and supports a single dimension", {
+  qda <- make_qda_space_condes_test_object()
+
+  capped <- nail_qda_space(
+    qda,
+    ncp = 99,
+    min_inertia_pct = 0,
+    generate = FALSE
+  )
+  capped_evidence <- nail_evidence(capped)
+
+  expect_identical(capped_evidence$settings$ncp_requested, 99L)
+  expect_identical(capped_evidence$settings$ncp_computed, 5L)
+  expect_length(capped_evidence$retained_axes, 5L)
+
+  one_axis <- nail_qda_space(
+    qda,
+    ncp = 1,
+    min_inertia_pct = 0,
+    generate = FALSE
+  )
+  one_axis_evidence <- nail_evidence(one_axis)
+
+  expect_identical(one_axis_evidence$settings$ncp_computed, 1L)
+  expect_identical(one_axis_evidence$retained_axes, 1L)
+  expect_named(one_axis_evidence$axes, "Dim1")
+})
+
+
+test_that("qda_space classifies reinforcing, conflicting and additional markers", {
+  markers <- data.frame(
+    attribute = c("CocoaF", "MilkF", "Crunchy"),
+    direction = c("higher", "lower", "higher"),
+    stringsAsFactors = FALSE
+  )
+  associations <- data.frame(
+    variable = c("CocoaF", "MilkF"),
+    correlation = c(0.8, 0.8),
+    stringsAsFactors = FALSE
+  )
+
+  roles <- NaileR:::.qda_space_classify_product_markers(
+    markers = markers,
+    axis_associations = associations,
+    side = "positive",
+    top_n_profile_markers = 5
+  )
+
+  expect_identical(roles$reinforcing$attribute, "CocoaF")
+  expect_identical(roles$conflicting$attribute, "MilkF")
+  expect_identical(roles$additional$attribute, "Crunchy")
+})
+
+
+test_that("qda_space accepts canonical and historical adjusted-mean inputs", {
+  qda <- make_qda_space_condes_test_object()
+
+  canonical <- nail_qda_space(
+    qda,
+    ncp = 1,
+    min_inertia_pct = 0,
+    generate = FALSE
+  )
+  canonical_evidence <- nail_evidence(canonical)
+
+  adjusted_means <- canonical_evidence$adjusted_means
+  raw_decat <- list(adjmean = adjusted_means)
+  historical <- nail_qda_space(
+    raw_decat,
+    ncp = 1,
+    min_inertia_pct = 0,
+    generate = FALSE
+  )
+  historical_evidence <- nail_evidence(historical)
+
+  expect_identical(
+    historical_evidence$settings$input_source,
+    "raw_decat_adjmean"
+  )
+  expect_identical(
+    historical_evidence$metadata$n_products,
+    canonical_evidence$metadata$n_products
+  )
+  expect_identical(
+    historical_evidence$metadata$n_attributes,
+    canonical_evidence$metadata$n_attributes
+  )
+})
+
+
+test_that("qda_space exposes backend failure without changing statistical evidence", {
+  qda <- make_qda_space_condes_test_object()
+  before <- nail_qda_space(
+    qda,
+    ncp = 1,
+    min_inertia_pct = 0,
+    generate = FALSE
+  )
+  before_evidence <- nail_evidence(before)
+
+  testthat::local_mocked_bindings(
+    .call_llm_base = function(...) {
+      stop("mock backend unavailable", call. = FALSE)
+    },
+    .package = "NaileR"
+  )
+
+  expect_error(
+    suppressWarnings(
+      nail_qda_space(
+        qda,
+        ncp = 1,
+        min_inertia_pct = 0,
+        generate = TRUE,
+        model = "mock-model"
+      )
+    ),
+    "mock backend unavailable"
+  )
+  expect_identical(before_evidence$metadata$n_products, 6L)
+  expect_identical(before_evidence$metadata$n_attributes, 6L)
+})
+
+
+test_that("qda_space warns only when a selected extreme reuses llm_pass1", {
+  qda <- make_qda_space_condes_test_object()
+  preview <- nail_qda_space(
+    qda,
+    ncp = 1,
+    min_inertia_pct = 0,
+    top_n_products = 1,
+    generate = FALSE
+  )
+  preview_evidence <- nail_evidence(preview)
+  selected <- unlist(
+    lapply(
+      preview_evidence$axes$Dim1$products,
+      names
+    ),
+    use.names = FALSE
+  )
+  nonselected <- setdiff(
+    names(attr(qda, "product_interpretations", exact = TRUE)$products),
+    selected
+  )[[1L]]
+
+  interpretations <- attr(
+    qda,
+    "product_interpretations",
+    exact = TRUE
+  )
+  interpretations$products <- lapply(
+    interpretations$products,
+    function(item) {
+      item$source <- "expert"
+      item
+    }
+  )
+  interpretations$products[[nonselected]]$source <- "llm_pass1"
+  attr(qda, "product_interpretations") <- interpretations
+
+  testthat::local_mocked_bindings(
+    .call_llm_base = function(
+        provider,
+        model,
+        prompt,
+        output,
+        llm_api_options) {
+      data.frame(
+        model = model,
+        response = "Final sensory interpretation of Dim1.",
+        stringsAsFactors = FALSE
+      )
+    },
+    .package = "NaileR"
+  )
+
+  expect_no_warning(
+    nail_qda_space(
+      qda,
+      ncp = 1,
+      min_inertia_pct = 0,
+      top_n_products = 1,
+      generate = TRUE,
+      model = "mock-model"
+    )
   )
 })

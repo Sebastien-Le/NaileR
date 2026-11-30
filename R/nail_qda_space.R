@@ -567,7 +567,6 @@ validate_qda_space_inputs <- function(ncp,
     sample.method = "top",
     generate = FALSE,
     interpretation_mode = "latent",
-    prompt_style = "compact",
     target_concept =
       "the sensory continuum represented by this product-space dimension",
     target_label = dimension
@@ -700,6 +699,49 @@ validate_qda_space_inputs <- function(ncp,
   }
 
   item
+}
+
+
+.qda_space_has_reused_llm_interpretation <- function(
+    qda_space_evidence) {
+  if (is.null(qda_space_evidence) ||
+      !is.list(qda_space_evidence$axes) ||
+      length(qda_space_evidence$axes) == 0L) {
+    return(FALSE)
+  }
+
+  any(vapply(
+    qda_space_evidence$axes,
+    function(axis) {
+      products <- c(
+        axis$products$negative,
+        axis$products$positive
+      )
+
+      if (length(products) == 0L) {
+        return(FALSE)
+      }
+
+      any(vapply(
+        products,
+        function(item) {
+          interpretation <- item$interpretation
+
+          !is.null(interpretation) &&
+            identical(interpretation$status, "available") &&
+            identical(interpretation$source, "llm_pass1") &&
+            !is.null(interpretation$core_profile) &&
+            length(interpretation$core_profile) > 0L &&
+            !is.na(interpretation$core_profile[[1L]]) &&
+            nzchar(trimws(as.character(
+              interpretation$core_profile[[1L]]
+            )))
+        },
+        logical(1)
+      ))
+    },
+    logical(1)
+  ))
 }
 
 
@@ -1645,74 +1687,156 @@ build_conclusion_qda_space <- function(
 # Main
 # ===========================================================================
 
-#' Interpret the sensory product space derived from QDA profiles
+#' Find and describe the main sensory oppositions between products
 #'
-#' `nail_qda_space()` interprets the main dimensions of the product space built
-#' from QDA adjusted means. The normal workflow is:
+#' After a quantitative descriptive analysis (QDA), the adjusted sensory means
+#' show how products differ for each attribute. `nail_qda_space()` answers the
+#' next practical question: which main sensory oppositions organize these
+#' products, and which products and attributes describe their two ends?
 #'
-#' `nail_qda()` -> optional expert revision with
-#' [nail_qda_interpretation()] -> `nail_qda_space()`.
+#' The function builds a product space from the adjusted means produced by
+#' [nail_qda()], characterizes its main dimensions, and prepares a separate
+#' interpretation prompt for each retained dimension. It can prepare the
+#' prompts only, or optionally ask an LLM to write the final description.
 #'
-#' Internally, a PCA is computed from the canonical adjusted product means.
-#' Each retained PCA dimension is then characterized by a real call to
-#' [nail_condes()] in latent mode, with `generate = FALSE`. The continuous
-#' attribute associations from that characterization define the sensory
-#' continuum of the axis. The discretized `nail_condes()` end profiles are
-#' retained in the attached evidence for traceability but are deliberately not
-#' shown in the final product-space prompt: actual products at the extremes
-#' provide the pole exemplars.
+#' @details
+#' ## General workflow
 #'
-#' Product-level interpretation combines PCA geometry, canonical QDA markers,
-#' and the retained `product_interpretations` from [nail_qda()]. Expert-edited
-#' interpretations are therefore used automatically when present.
+#' A typical analysis follows these steps:
+#'
+#' 1. [nail_qda()] estimates adjusted means and product-level sensory markers.
+#' 2. `nail_qda_space()` computes a PCA of the adjusted product profiles.
+#' 3. Each retained dimension is described by its associated sensory
+#'    attributes.
+#' 4. Products near the two ends of a dimension are selected as concrete
+#'    examples, together with their QDA markers. A marker can be
+#'    `reinforcing`, `conflicting`, or `additional` relative to the axis
+#'    associations.
+#' 5. If `generate = TRUE`, the selected LLM receives the statistical evidence
+#'    and writes an interpretation for each retained dimension.
+#'
+#' The description of an axis and the description of a product are different
+#' pieces of evidence. An axis summarizes the structure of the product space.
+#' A product interpretation from [nail_qda()] is built upstream from the
+#' product's QDA profile; it does not use the PCA position computed here. When
+#' available, that interpretation is reused as contextual evidence while the
+#' axes are interpreted alongside the products' positions and markers in the
+#' space. Expert-edited interpretations from [nail_qda_interpretation()] are
+#' reused in the same way. Model-assisted product interpretations remain
+#' identified as such in the evidence.
+#'
+#' The returned evidence keeps the adjusted means, PCA coordinates, eigenvalues,
+#' contributions, cos2, axis associations, product markers, and prompts
+#' separate from any LLM response. Use `generate = FALSE` to inspect this
+#' material without making an external call.
+#'
+#' ## Important limits
+#'
+#' The sign of a PCA axis is arbitrary: the labels "positive", "negative",
+#' "higher", and "lower" describe the displayed orientation, not an absolute
+#' property of a product. A dimension can also be dominated by one product.
+#' Contribution measures how much a product helps define an axis, whereas cos2
+#' measures how well the product is represented on that axis; they are not
+#' interchangeable.
+#'
+#' `min_inertia_pct` can exclude a computed dimension from the prompts, even
+#' when `ncp` requests it. Asking for two dimensions therefore does not
+#' guarantee that two prompts are returned. Finally, the sensory results do not
+#' prove preference, overall quality, market success, or causality. An LLM
+#' interpretation is not an independent validation of the statistical result.
 #'
 #' @param x Preferably an object returned by [nail_qda()]. A raw `decat` result
-#'   containing `adjmean` is accepted for compatibility, but reusable product
-#'   interpretations and canonical QDA marker evidence are then unavailable.
-#' @param profile_summary Deprecated compatibility argument. It is ignored by
-#'   the rebuilt evidence-first implementation.
-#' @param llm_product_summaries Deprecated compatibility argument. It is ignored;
-#'   reusable product interpretations now come directly from [nail_qda()].
-#' @param ncp Number of PCA dimensions to compute.
-#' @param scale.unit Logical; whether sensory attributes are standardized in
-#'   the PCA. The rebuilt workflow defaults to `TRUE`.
+#'   containing `adjmean` is also accepted for historical compatibility. In
+#'   that mode, reusable product interpretations and canonical QDA marker
+#'   evidence are unavailable.
+#' @param profile_summary Deprecated compatibility argument. It is retained in
+#'   the public interface but ignored by the current workflow.
+#' @param llm_product_summaries Deprecated compatibility argument. It is
+#'   retained in the public interface but ignored; reusable product
+#'   interpretations come from [nail_qda()].
+#' @param ncp Number of PCA dimensions to compute. The default is `2`. The
+#'   actual number cannot exceed the available product-space dimensions.
+#' @param scale.unit Logical; if `TRUE` (the default), standardize the sensory
+#'   attributes before the PCA. This changes the geometry of the product space,
+#'   not the adjusted means produced by QDA.
 #' @param min_inertia_pct Minimum percentage of inertia required for a computed
-#'   dimension to receive a prompt.
-#' @param top_n_var Maximum number of continuous sensory associations retained
-#'   from the latent [nail_condes()] characterization for each dimension.
-#' @param top_n_products Number of extreme products displayed at each end.
-#' @param top_n_profile_markers Maximum number of product QDA markers displayed
-#'   within each role (reinforcing, additional, conflicting).
-#' @param condes_proba Significance threshold used by the internal
-#'   [nail_condes()] characterization of each PCA dimension.
-#' @param expertise_mode Interpretation mode: `"sensory"`, `"positioning"`, or
-#'   `"hybrid"`.
-#' @param introduction Optional introduction included in every axis prompt.
-#' @param request Optional analytical request included in every axis prompt.
-#' @param conclusion Optional final output-instruction block.
-#' @param model Model name for the selected provider.
-#' @param provider LLM backend: `"ollama"` or `"gemini"`.
-#' @param generate If `FALSE`, build prompts without calling the final LLM. If
-#'   `TRUE`, call the selected backend once per retained axis.
-#' @param ... Additional provider-specific arguments for the final LLM calls.
+#'   dimension to be retained and receive a prompt. Use `0` when you want to
+#'   inspect every computed dimension.
+#' @param top_n_var Maximum number of sensory associations retained for each
+#'   dimension.
+#' @param top_n_products Number of products selected at each end of a retained
+#'   dimension.
+#' @param top_n_profile_markers Maximum number of QDA markers retained within
+#'   each product-marker role: `reinforcing`, `conflicting`, or `additional`.
+#' @param condes_proba Significance threshold used when selecting the sensory
+#'   associations that characterize each dimension.
+#' @param expertise_mode Requested interpretation mode: `"sensory"` (default),
+#'   `"positioning"`, or `"hybrid"`. It changes the wording of the request,
+#'   not the PCA or the statistical evidence.
+#' @param introduction Optional context included in every axis prompt.
+#' @param request Optional analytical question included in every axis prompt.
+#' @param conclusion Optional instructions for the end of every axis response.
+#' @param model Model name for the selected provider. When omitted, the model
+#'   is chosen automatically: `"llama3"` for Ollama or `"gemini-2.5-flash"`
+#'   for Gemini. Explicit model names are respected.
+#' @param provider LLM backend, either `"ollama"` or `"gemini"`. The default is
+#'   `"ollama"`.
+#' @param generate If `FALSE` (the default), prepare prompts without an LLM
+#'   call. If `TRUE`, call the selected backend once per retained dimension.
+#' @param ... Additional provider-specific options for the final LLM calls.
+#'   Unknown or incompatible options are rejected, including in preview mode.
 #'
-#' @return A named list of exact prompts when `generate = FALSE`, or a named
-#'   list of backend results when `generate = TRUE`.
+#' @return With `generate = FALSE`, a named list of exact prompts, one per
+#'   retained dimension. With `generate = TRUE`, a named list of backend
+#'   results. If no dimension reaches `min_inertia_pct`, the result has no
+#'   retained axes and no final LLM responses.
 #'
-#'   Attached analytical artifacts include:
+#'   The analytical objects are attached as attributes rather than added as
+#'   `$` fields. Use `nail_evidence(x)` to inspect the statistical evidence and
+#'   `nail_prompt(x, print = FALSE)` to retrieve prompts. Use
+#'   `nail_response(x, print = FALSE)` only when generation was actually
+#'   performed; it retrieves the stored final LLM responses.
 #'
-#'   * `qda_space_evidence`: canonical product-space evidence containing the
-#'     adjusted means, PCA, eigenvalues, retained axes, latent continuous
-#'     profiles, and product evidence.
-#'   * `axis_condes`: the actual preview objects returned by the internal
-#'     [nail_condes()] calls, one per retained axis.
-#'   * `product_profiles`: canonical QDA evidence when available.
-#'   * `product_interpretations`: retained model-assisted or expert-edited
-#'     product interpretations when available.
-#'   * `llm_io`: exact final prompts and raw final LLM responses for
-#'     [nail_prompt()] and [nail_response()].
+#'   The main attached objects are `qda_space_evidence` (also available through
+#'   the compatibility alias `qda_space`), `axis_condes`, `product_profiles`,
+#'   `product_interpretations`, and `llm_io`. The last object contains the exact
+#'   final prompts and raw responses when axes were generated.
+#'
+#' @seealso [nail_qda()], [nail_qda_interpretation()], [nail_condes()],
+#'   [nail_evidence()], [nail_prompt()], [nail_response()]
 #'
 #' @export
+#' @examples
+#' # Build and inspect a product space without making an LLM call.
+#' data(qda_apples, package = "NaileR")
+#'
+#' res_qda <- nail_qda(
+#'   dataset = qda_apples,
+#'   formul = "~Product+Panelist+Session",
+#'   firstvar = 4,
+#'   lastvar = 27,
+#'   isolate.groups = TRUE,
+#'   generate = FALSE
+#' )
+#'
+#' res_space <- nail_qda_space(
+#'   res_qda,
+#'   generate = FALSE
+#' )
+#'
+#' nail_evidence(res_space)
+#' nail_prompt(res_space, print = FALSE)
+#'
+#' \dontrun{
+#' # Optional final interpretation. This requires a configured Gemini API key.
+#' res_space_gemini <- nail_qda_space(
+#'   res_qda,
+#'   provider = "gemini",
+#'   model = "gemini-2.5-flash",
+#'   generate = TRUE
+#' )
+#' nail_response(res_space_gemini, print = FALSE)
+#' }
 nail_qda_space <- function(
     x,
     profile_summary = NULL,
@@ -1739,10 +1863,14 @@ nail_qda_space <- function(
     ),
     generate = FALSE,
     ...) {
+  model_missing <- missing(model)
   expertise_mode <- match.arg(
     expertise_mode
   )
   provider <- match.arg(provider)
+  model <- .resolve_llm_model(model, provider, model_missing)
+  llm_api_options <- list(...)
+  .validate_llm_api_options(llm_api_options, provider)
 
   validate_qda_space_inputs(
     ncp = ncp,
@@ -1888,6 +2016,11 @@ nail_qda_space <- function(
   qda_space_evidence <- built$evidence
   axis_condes <- built$axis_condes
 
+  reused_llm_interpretation <-
+    .qda_space_has_reused_llm_interpretation(
+      qda_space_evidence
+    )
+
   if (is.null(introduction)) {
     introduction <- paste(
       "The evidence below describes one retained dimension of a sensory product space built from adjusted product profiles.",
@@ -1959,7 +2092,17 @@ nail_qda_space <- function(
     )
   }
 
-  extra_args <- list(...)
+  if (isTRUE(reused_llm_interpretation)) {
+    warning(
+      paste(
+        "A model-assisted QDA product interpretation is being reused in",
+        "this product-space interpretation; confront the result with the",
+        "original QDA and PCA/CONDES statistical evidence to detect possible",
+        "propagation of overinterpretation."
+      ),
+      call. = FALSE
+    )
+  }
 
   call_one <- function(prompt) {
     backend <- .call_llm_base(
@@ -1968,7 +2111,7 @@ nail_qda_space <- function(
       prompt = prompt,
       output = "df",
       llm_api_options =
-        extra_args
+        llm_api_options
     )
 
     backend$prompt <- prompt
